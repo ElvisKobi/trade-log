@@ -1,0 +1,152 @@
+// The rule engine: every check and every number the screens show comes
+// from here, so if a rule or a total looks wrong, this is the file to open.
+
+// ---------- time helpers ----------
+const pad = n => String(n).padStart(2, '0');
+export const todayStr = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const timeStr = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export const toMin = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+export const fmtTime = hhmm => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return `${((h + 11) % 12) + 1}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`;
+};
+export const money = (n, sign = false) => {
+  const v = Number(n) || 0;
+  const s = `$${Math.abs(v).toFixed(2)}`;
+  if (v < 0) return `-${s}`;
+  return sign && v > 0 ? `+${s}` : s;
+};
+
+// ---------- reward : risk ----------
+// R = how many times the risk the take-profit pays. Risk distance is
+// |entry - stop|; a buy's stop is below entry, a sell's above.
+export function rewardRisk({ entry, sl, tp, side }) {
+  const e = Number(entry), s = Number(sl), t = Number(tp);
+  if (entry === '' || sl === '' || isNaN(e) || isNaN(s) || e === s) return { dist: null, r: null, target: () => null, sideOk: true };
+  const dist = Math.abs(e - s);
+  const dir = side === 'Sell' ? -1 : 1;
+  const sideOk = side === 'Sell' ? s > e : s < e;
+  const r = tp === '' || isNaN(t) ? null : ((t - e) * dir) / dist;
+  return { dist, r, sideOk, target: mult => +(e + dir * dist * mult).toFixed(5) };
+}
+
+// ---------- the entry gate ----------
+// Returns each check and whether Save may unlock.
+export function entryChecks({ now, form, settings, trades }) {
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const inWindow = nowMin >= toMin(settings.windowStart) && nowMin <= toMin(settings.lastEntry);
+  const slSet = form.sl !== '' && !isNaN(Number(form.sl));
+  const risk = Number(form.riskAtSl);
+  const riskOk = form.riskAtSl !== '' && risk > 0 && risk <= settings.maxLossPerTrade;
+  const cd = cooldownLeft({ now, settings, trades });
+  const cooldownOk = cd <= 0;
+  const day = dayStats({ trades, settings, date: todayStr(now) });
+  const dayOk = !day.stop;
+  const hasOpen = trades.some(t => t.status === 'open');
+  const rr = rewardRisk(form);
+  const minR = settings.minR ?? 1.5;
+  const tpOk = rr.r != null && rr.r >= minR;
+
+  const checks = [
+    // "soft": outside the window doesn't lock Save; the trade is saved
+    // flagged "outside window" and counts as a broken rule.
+    { key: 'window', label: inWindow ? `Inside ${fmtTime(settings.windowStart)}–${fmtTime(settings.lastEntry)}` : `Outside ${fmtTime(settings.windowStart)}–${fmtTime(settings.lastEntry)}: logged as a broken rule`, ok: inWindow, auto: true, soft: true },
+    { key: 'day', label: dayOk ? 'Day limits not hit' : day.stopReason, ok: dayOk, auto: true },
+    { key: 'cooldown', label: cooldownOk ? `${settings.cooldownMin}-min cooldown done` : `Cooldown: ${fmtCountdown(cd)} left`, ok: cooldownOk, auto: true },
+    { key: 'single', label: hasOpen ? 'A trade is already open' : 'No other trade open', ok: !hasOpen, auto: true },
+    { key: 'sl', label: 'Stop loss set', ok: slSet, auto: true },
+    { key: 'risk', label: `Risk at stop ≤ ${money(settings.maxLossPerTrade)}`, ok: riskOk, auto: true },
+    { key: 'tp', label: rr.r == null ? `Take profit set (at least ${minR}R)` : !rr.sideOk ? 'Stop is on the wrong side for this direction' : tpOk ? `Take profit set: ${rr.r.toFixed(1)}R` : `Take profit only ${rr.r.toFixed(1)}R (need ${minR}R)`, ok: tpOk && rr.sideOk, auto: true },
+    { key: 'candle', label: 'Candle closed at the line', ok: !!form.candleClose, auto: false },
+    { key: 'setup', label: 'Instrument, setup and emotion picked', ok: !!form.index && !!form.setup && !!form.emotionBefore, auto: true },
+  ];
+  const canSave = checks.every(c => c.ok || c.soft);
+  return { checks, allOk: checks.every(c => c.ok), canSave, inWindow, slSet, riskOk, cooldownOk, rr };
+}
+
+// Seconds of cooldown left since the last closed trade.
+export function cooldownLeft({ now, settings, trades }) {
+  const last = trades.filter(t => t.closedAt).map(t => t.closedAt).sort().pop();
+  if (!last) return 0;
+  const end = new Date(last).getTime() + settings.cooldownMin * 60000;
+  return Math.max(0, Math.round((end - now.getTime()) / 1000));
+}
+export const fmtCountdown = s => `${Math.floor(s / 60)}:${pad(s % 60)}`;
+
+// ---------- one day ----------
+export function dayStats({ trades, settings, date }) {
+  const list = trades.filter(t => t.date === date);
+  const closed = list.filter(t => t.status === 'closed');
+  const pnl = closed.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
+  const clean = closed.filter(t => t.allRules && t.mistake === 'None (clean trade)').length;
+  let stopReason = null;
+  if (pnl <= -settings.dailyLossLimit) stopReason = 'Loss limit hit. Log out.';
+  else if (pnl >= settings.dailyProfitTarget) stopReason = 'Profit target hit. Lock the app.';
+  else if (list.length >= settings.maxTradesPerDay) stopReason = 'Max trades reached for today.';
+  return { list, closed, pnl, count: list.length, clean, stop: !!stopReason, stopReason };
+}
+
+// ---------- everything (Summary screen) ----------
+export function summary({ trades, settings }) {
+  const closed = trades.filter(t => t.status === 'closed');
+  const wins = closed.filter(t => t.pnl > 0);
+  const net = closed.reduce((a, t) => a + t.pnl, 0);
+  const followed = closed.filter(t => t.allRules && t.mistake === 'None (clean trade)');
+
+  // balance over time
+  let bal = settings.startBalance;
+  const equity = [{ name: 'Start', balance: bal }];
+  closed.forEach((t, i) => { bal += t.pnl; equity.push({ name: `#${i + 1}`, balance: +bal.toFixed(2) }); });
+
+  const group = (key, order) => {
+    const m = new Map((order || []).map(k => [k, { name: k, trades: 0, wins: 0, pnl: 0 }]));
+    for (const t of closed) {
+      const k = t[key] || '—';
+      if (!m.has(k)) m.set(k, { name: k, trades: 0, wins: 0, pnl: 0 });
+      const g = m.get(k); g.trades++; g.pnl += t.pnl; if (t.pnl > 0) g.wins++;
+    }
+    return [...m.values()].filter(g => g.trades > 0).map(g => ({ ...g, pnl: +g.pnl.toFixed(2), winRate: g.wins / g.trades }));
+  };
+
+  const daily = new Map();
+  for (const t of closed) daily.set(t.date, (daily.get(t.date) || 0) + t.pnl);
+
+  return {
+    count: closed.length,
+    open: trades.filter(t => t.status === 'open').length,
+    net,
+    balance: settings.startBalance + net,
+    winRate: closed.length ? wins.length / closed.length : null,
+    ruleRate: closed.length ? followed.length / closed.length : null,
+    followedCount: followed.length,
+    phase: Math.min(closed.length, settings.phaseTrades),
+    equity,
+    bySetup: group('setup', ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Breakout']),
+    byInstrument: group('index'),
+    byEmotion: group('emotionBefore'),
+    byMistake: group('mistake'),
+    byWindow: (() => {
+      const g = { in: { name: 'Inside window', trades: 0, wins: 0, pnl: 0 }, out: { name: 'Outside window', trades: 0, wins: 0, pnl: 0 } };
+      for (const t of closed) { const k = t.inWindow === false ? g.out : g.in; k.trades++; k.pnl += t.pnl; if (t.pnl > 0) k.wins++; }
+      return [g.in, g.out].filter(x => x.trades > 0).map(x => ({ ...x, pnl: +x.pnl.toFixed(2), winRate: x.wins / x.trades }));
+    })(),
+    followedVsBroken: [
+      { name: 'Followed', value: followed.length },
+      { name: 'Broke a rule', value: closed.length - followed.length },
+    ],
+    daily: [...daily.entries()].sort().map(([d, p]) => ({ name: d.slice(5), pnl: +p.toFixed(2) })),
+  };
+}
+
+// ---------- CSV export, same columns as the Journal Sheet ----------
+export function tradesCsv(trades, settings) {
+  const head = ['Date', 'Time', 'Index', 'Setup', 'Buy/Sell', 'P/L ($)', 'All rules followed?', 'Size', 'Entry',
+    'Stop loss', 'Take profit', 'Exit', 'Risk at SL ($)', 'In window?', 'Cooldown done?', 'Candle close confirmed?',
+    'SL set?', 'Risk within limit?', 'Emotion before entry', 'Emotion after exit', 'Mistake (if any)', 'Notes'];
+  const yn = b => (b ? 'Yes' : 'No');
+  const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const rows = trades.map(t => [t.date, fmtTime(t.time), t.index, t.setup, t.side, t.status === 'closed' ? t.pnl : '',
+    yn(t.allRules), t.size, t.entry, t.sl, t.tp, t.exit ?? '', t.riskAtSl, yn(t.inWindow), t.cooldownOk ? 'TRUE' : 'FALSE', t.candleClose ? 'TRUE' : 'FALSE',
+    yn(t.slSet), yn(t.riskOk), t.emotionBefore, t.emotionAfter ?? '', t.mistake ?? '', t.notes ?? '']);
+  return [head, ...rows].map(r => r.map(esc).join(',')).join('\n');
+}

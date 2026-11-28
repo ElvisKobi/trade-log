@@ -1,0 +1,199 @@
+// Summary: all-time numbers and charts. Everything is computed in lib/rules.js → summary().
+import {
+  ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, PieChart, Pie, Cell,
+  BarChart, Bar as RBar, ReferenceLine, CartesianGrid,
+} from 'recharts';
+import { Screen, CountUp } from '../components/ui.jsx';
+import { IconGear } from '../components/icons.jsx';
+import { useStore } from '../data/store.jsx';
+import { summary, money } from '../lib/rules.js';
+import { getTheme } from '../theme/themes.js';
+
+const pct = v => (v == null ? '–' : `${Math.round(v * 100)}%`);
+
+function ChartCard({ title, sub, children, h = 200, legend }) {
+  return (
+    <div className="card">
+      <div style={{ fontWeight: 600, fontSize: 14 }}>{title}</div>
+      {sub && <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{sub}</div>}
+      <div style={{ height: h, marginTop: 10 }}>{children}</div>
+      {legend && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+          {legend.map(l => (
+            <div key={l.name} className="row" style={{ fontSize: 12 }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span className="dot" style={{ width: 8, height: 8, background: l.color }} />{l.name}</span>
+              <span className="num muted">{l.value}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const tip = {
+  contentStyle: { background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 10, fontSize: 12, color: 'var(--text)' },
+  labelStyle: { color: 'var(--muted)' }, itemStyle: { color: 'var(--text)' }, cursor: { fill: 'var(--accentSoft)' },
+};
+
+export default function Summary({ go }) {
+  const { trades, settings } = useStore();
+  const s = summary({ trades, settings });
+  const pal = getTheme(settings.theme).chart;
+
+  const gear = <button className="icon-btn" aria-label="Settings" onClick={() => go('settings')}><IconGear size={20} /></button>;
+
+  if (!s.count) {
+    return (
+      <Screen eyebrow="All time" title="Summary" right={gear}>
+        <div className="card empty">Charts appear after your first closed trade.<br />Log an entry, close it, and come back.</div>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen eyebrow={`All time · ${s.count} closed trade${s.count === 1 ? "" : "s"}`} title="Summary" right={gear}>
+      <div className="grid2">
+        <div className="card stat">
+          <span className="k">Balance</span>
+          <CountUp value={s.balance} format={v => money(v)} className="v num" />
+          <span className="k">start {money(settings.startBalance)}</span>
+        </div>
+        <div className="card stat">
+          <span className="k">Net P/L</span>
+          <CountUp value={s.net} format={v => money(v, true)} className={`v num ${s.net >= 0 ? 'profit' : 'loss'}`} />
+          <span className="k">{s.open} open now</span>
+        </div>
+        <div className="card stat">
+          <span className="k">Win rate</span>
+          <CountUp value={(s.winRate || 0) * 100} format={v => `${Math.round(v)}%`} className="v num" />
+          <span className="k">before rules: 25%</span>
+        </div>
+        <div className="card stat">
+          <span className="k">Rules followed</span>
+          <CountUp value={(s.ruleRate || 0) * 100} format={v => `${Math.round(v)}%`} className="v num" />
+          <span className="k">{s.phase} / {settings.phaseTrades} phase trades</span>
+        </div>
+      </div>
+
+      <ChartCard title="Balance" sub="After each closed trade">
+        <ResponsiveContainer>
+          <AreaChart data={s.equity} margin={{ top: 6, right: 6, left: -18, bottom: 0 }}>
+            <defs>
+              <linearGradient id="eq" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={pal[0]} stopOpacity={0.35} />
+                <stop offset="100%" stopColor={pal[0]} stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid stroke="var(--border)" vertical={false} />
+            <XAxis dataKey="name" tickLine={false} axisLine={false} interval="preserveStartEnd" />
+            <YAxis tickLine={false} axisLine={false} width={48} tickFormatter={v => `$${v}`} domain={['auto', 'auto']} />
+            <Tooltip {...tip} formatter={v => money(v)} />
+            <ReferenceLine y={settings.startBalance} stroke="var(--muted)" strokeDasharray="4 4" />
+            <Area type="monotone" dataKey="balance" stroke={pal[0]} strokeWidth={2.2} fill="url(#eq)" animationDuration={900} />
+          </AreaChart>
+        </ResponsiveContainer>
+      </ChartCard>
+
+      <div className="grid2">
+        <ChartCard title="Setups" sub="Trades by setup" h={130} legend={s.bySetup.map((d, i) => ({ name: d.name, value: d.trades, color: pal[i] }))}>
+          <ResponsiveContainer>
+            <PieChart>
+              <Pie data={s.bySetup} dataKey="trades" nameKey="name" innerRadius="58%" outerRadius="90%" paddingAngle={3} stroke="none" animationDuration={800}>
+                {s.bySetup.map((d, i) => <Cell key={d.name} fill={pal[i]} />)}
+              </Pie>
+              <Tooltip {...tip} />
+            </PieChart>
+          </ResponsiveContainer>
+        </ChartCard>
+        <ChartCard title="Rules" sub="Followed vs broken" h={130} legend={[{ name: 'Followed', value: s.followedVsBroken[0].value, color: pal[0] }, { name: 'Broke a rule', value: s.followedVsBroken[1].value, color: 'var(--loss)' }]}>
+          <ResponsiveContainer>
+            <PieChart>
+              <Pie data={s.followedVsBroken} dataKey="value" nameKey="name" innerRadius="58%" outerRadius="90%" startAngle={90} endAngle={-270} stroke="none" animationDuration={800}>
+                <Cell fill={pal[0]} /><Cell fill="var(--loss)" />
+              </Pie>
+              <Tooltip {...tip} />
+            </PieChart>
+          </ResponsiveContainer>
+        </ChartCard>
+      </div>
+
+      <div className="card stack" style={{ gap: 8 }}>
+        <div style={{ fontWeight: 600, fontSize: 14 }}>By setup</div>
+        {s.bySetup.map((g, i) => (
+          <div key={g.name} className="row" style={{ fontSize: 13 }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span className="dot" style={{ width: 10, height: 10, background: pal[i] }} />{g.name}</span>
+            <span className="muted num">{g.trades} trade{g.trades === 1 ? '' : 's'} · {pct(g.winRate)} win</span>
+            <span className={`num ${g.pnl >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600 }}>{money(g.pnl, true)}</span>
+          </div>
+        ))}
+      </div>
+
+      {s.byWindow.length > 0 && (
+        <div className="card stack" style={{ gap: 8 }}>
+          <div style={{ fontWeight: 600, fontSize: 14 }}>Inside vs outside your window</div>
+          {s.byWindow.map(g => (
+            <div key={g.name} className="row" style={{ fontSize: 13 }}>
+              <span>{g.name}</span>
+              <span className="muted num" style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}>{g.trades} · {pct(g.winRate)}</span>
+              <span className={`num ${g.pnl >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600, minWidth: 70, textAlign: 'right' }}>{money(g.pnl, true)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {s.byInstrument.length > 0 && (
+        <div className="card stack" style={{ gap: 8 }}>
+          <div style={{ fontWeight: 600, fontSize: 14 }}>By instrument</div>
+          {s.byInstrument.sort((a, b) => b.trades - a.trades).map(g => (
+            <div key={g.name} className="row" style={{ fontSize: 13 }}>
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name}</span>
+              <span className="muted num" style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}>{g.trades} · {pct(g.winRate)}</span>
+              <span className={`num ${g.pnl >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600, minWidth: 70, textAlign: 'right' }}>{money(g.pnl, true)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <ChartCard title="P/L by emotion before entry" sub="Which feelings cost you money" h={Math.max(140, s.byEmotion.length * 34)}>
+        <ResponsiveContainer>
+          <BarChart data={s.byEmotion} layout="vertical" margin={{ top: 0, right: 10, left: 10, bottom: 0 }}>
+            <XAxis type="number" hide />
+            <YAxis type="category" dataKey="name" width={110} tickLine={false} axisLine={false} />
+            <Tooltip {...tip} formatter={v => money(v, true)} />
+            <ReferenceLine x={0} stroke="var(--border)" />
+            <RBar dataKey="pnl" radius={4} maxBarSize={22} animationDuration={800}>
+              {s.byEmotion.map(d => <Cell key={d.name} fill={d.pnl >= 0 ? 'var(--profit)' : 'var(--loss)'} />)}
+            </RBar>
+          </BarChart>
+        </ResponsiveContainer>
+      </ChartCard>
+
+      <ChartCard title="Daily P/L" sub="Each trading day">
+        <ResponsiveContainer>
+          <BarChart data={s.daily} margin={{ top: 6, right: 6, left: -18, bottom: 0 }}>
+            <CartesianGrid stroke="var(--border)" vertical={false} />
+            <XAxis dataKey="name" tickLine={false} axisLine={false} />
+            <YAxis tickLine={false} axisLine={false} width={48} tickFormatter={v => `$${v}`} />
+            <Tooltip {...tip} formatter={v => money(v, true)} />
+            <ReferenceLine y={0} stroke="var(--muted)" />
+            <RBar dataKey="pnl" radius={4} maxBarSize={28} animationDuration={800}>
+              {s.daily.map(d => <Cell key={d.name} fill={d.pnl >= 0 ? 'var(--profit)' : 'var(--loss)'} />)}
+            </RBar>
+          </BarChart>
+        </ResponsiveContainer>
+      </ChartCard>
+
+      <div className="card stack" style={{ gap: 8 }}>
+        <div style={{ fontWeight: 600, fontSize: 14 }}>Mistakes</div>
+        {s.byMistake.map(g => (
+          <div key={g.name} className="row" style={{ fontSize: 13 }}>
+            <span>{g.name}</span>
+            <span className="muted num" style={{ marginLeft: 'auto' }}>{g.trades}×</span>
+            <span className={`num ${g.pnl >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600, minWidth: 70, textAlign: 'right' }}>{money(g.pnl, true)}</span>
+          </div>
+        ))}
+      </div>
+    </Screen>
+  );
+}

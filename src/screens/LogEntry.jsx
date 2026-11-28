@@ -1,0 +1,134 @@
+// Step 1: before entry. Every rule check must pass before Save unlocks.
+import { useMemo, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Screen, Field, Picker, Check } from '../components/ui.jsx';
+import { IconLock, IconUnlock, IconGear } from '../components/icons.jsx';
+import { useStore, newId } from '../data/store.jsx';
+import { SETUPS, SIDES, EMOTIONS_BEFORE } from '../data/defaults.js';
+import { entryChecks, todayStr, timeStr, fmtTime, money } from '../lib/rules.js';
+
+export default function LogEntry({ now, go, toast }) {
+  const { trades, settings, saveTrade } = useStore();
+  const instruments = (settings.instruments || []).filter(i => i.name && i.name.trim());
+  const last = trades[trades.length - 1];
+  // Size to pre-fill: the instrument's default from Settings, else the
+  // size you last used on that instrument.
+  const sizeFor = name => {
+    const inst = instruments.find(i => i.name === name);
+    if (inst && inst.size !== '' && inst.size != null) return String(inst.size);
+    const prev = [...trades].reverse().find(t => t.index === name);
+    return prev ? String(prev.size) : '';
+  };
+  const firstIndex = instruments.some(i => i.name === last?.index) ? last.index : (instruments[0]?.name || '');
+  const blank = () => ({
+    index: firstIndex, other: '', size: sizeFor(firstIndex), setup: '', side: 'Buy',
+    entry: '', sl: '', tp: '', riskAtSl: '', emotionBefore: '', candleClose: false,
+  });
+  const [f, setF] = useState(blank);
+  const set = k => e => setF(p => ({ ...p, [k]: e?.target ? e.target.value : e }));
+
+  const pickIndex = e => {
+    const name = e.target.value;
+    setF(p => ({ ...p, index: name, size: name === '__other' ? p.size : sizeFor(name) }));
+  };
+  const instrumentName = f.index === '__other' ? f.other.trim() : f.index;
+
+  const gate = useMemo(() => entryChecks({ now, form: { ...f, index: instrumentName }, settings, trades }), [now, f, settings, trades]);
+  const left = gate.checks.filter(c => !c.ok && !c.soft).length;
+  const outside = gate.canSave && !gate.inWindow;
+
+  function save() {
+    if (!gate.canSave) return;
+    if (outside && !confirm('You are outside your trading window. Save this entry as a broken rule ("Outside window")?')) return;
+    saveTrade({
+      id: newId(), status: 'open', date: todayStr(now), time: timeStr(now), openedAt: now.toISOString(),
+      index: instrumentName, setup: f.setup, side: f.side, size: Number(f.size) || f.size,
+      entry: Number(f.entry) || f.entry, sl: Number(f.sl), tp: f.tp === '' ? '' : Number(f.tp),
+      riskAtSl: Number(f.riskAtSl), plannedR: gate.rr.r != null ? +gate.rr.r.toFixed(2) : null, emotionBefore: f.emotionBefore, candleClose: f.candleClose,
+      inWindow: gate.inWindow, slSet: gate.slSet, riskOk: gate.riskOk, cooldownOk: gate.cooldownOk,
+      allRules: gate.allOk,
+    });
+    setF(blank());
+    toast('Entry saved. Close it on the Close tab when it ends.');
+    go('close');
+  }
+
+  return (
+    <Screen eyebrow={`Step 1 of 2 · ${fmtTime(timeStr(now))}`} title="Before entry"
+      right={<button className="icon-btn" aria-label="Settings" onClick={() => go('settings')}><IconGear size={20} /></button>}>
+
+      <div className="grid2">
+        <Field label="Index">
+          <select className="input" value={f.index} onChange={pickIndex}>
+            {instruments.map(i => <option key={i.name} value={i.name}>{i.name}</option>)}
+            <option value="__other">Other…</option>
+          </select>
+        </Field>
+        <Field label="Size (lots)">
+          <input className="input num" inputMode="decimal" value={f.size} onChange={set('size')} placeholder="0.5" />
+        </Field>
+      </div>
+
+      {f.index === '__other' && (
+        <Field label="Instrument name">
+          <input className="input" value={f.other} onChange={set('other')} placeholder="e.g. Micro Crude (MCL)" />
+        </Field>
+      )}
+
+      <div>
+        <span className="label">Setup</span>
+        <Picker options={SETUPS} value={f.setup} onChange={set('setup')} />
+      </div>
+      <Picker options={SIDES} value={f.side} onChange={set('side')} />
+
+      <div className="grid3">
+        <Field label="Entry"><input className="input num" inputMode="decimal" value={f.entry} onChange={set('entry')} /></Field>
+        <Field label="Stop loss"><input className="input num" inputMode="decimal" value={f.sl} onChange={set('sl')} /></Field>
+        <Field label="Take profit"><input className="input num" inputMode="decimal" value={f.tp} onChange={set('tp')} /></Field>
+      </div>
+
+      {gate.rr.dist != null && (
+        <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="muted" style={{ fontSize: 12 }}>Risk distance {gate.rr.dist.toFixed(2)} pts · {settings.targetR ?? 2}R target</div>
+            <div className="num" style={{ fontSize: 18, fontWeight: 600, color: 'var(--accent)' }}>{gate.rr.target(settings.targetR ?? 2)}</div>
+            {!gate.rr.sideOk && <div style={{ fontSize: 12, color: 'var(--loss)' }}>Stop should be {f.side === 'Sell' ? 'above' : 'below'} entry for a {f.side.toLowerCase()}.</div>}
+          </div>
+          <button type="button" className="ghost" style={{ width: 'auto', padding: '10px 14px' }}
+            onClick={() => setF(p => ({ ...p, tp: String(gate.rr.target(settings.targetR ?? 2)) }))}>
+            Use {settings.targetR ?? 2}R
+          </button>
+        </div>
+      )}
+
+      <Field label={`Loss if stop is hit · max ${money(settings.maxLossPerTrade)}`}>
+        <input className="input num" inputMode="decimal" value={f.riskAtSl} onChange={set('riskAtSl')} placeholder="Check in MT5" />
+      </Field>
+
+      <div>
+        <span className="label">How do I feel right now?</span>
+        <Picker variant="chips" options={EMOTIONS_BEFORE} value={f.emotionBefore} onChange={set('emotionBefore')} />
+      </div>
+
+      <div className="card" style={{ paddingTop: 6, paddingBottom: 6 }}>
+        {gate.checks.map(c => (
+          <Check key={c.key} ok={c.ok} label={c.label} tag={c.soft && !c.ok ? 'warning' : c.auto ? 'auto' : 'tap'}
+            onClick={c.key === 'candle' ? () => setF(p => ({ ...p, candleClose: !p.candleClose })) : undefined} />
+        ))}
+      </div>
+
+      <motion.button className="primary" disabled={!gate.canSave} onClick={save}
+        animate={gate.canSave ? { scale: [1, 1.03, 1] } : { scale: 1 }} transition={{ duration: 0.35 }}
+        style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8,
+          ...(outside ? { background: 'var(--warn)', color: 'var(--bg)' } : {}) }}>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.span key={gate.canSave ? 'u' : 'l'} initial={{ rotate: -30, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }}
+            exit={{ rotate: 30, opacity: 0 }} transition={{ duration: 0.2 }} style={{ display: 'grid' }}>
+            {gate.canSave ? <IconUnlock size={18} /> : <IconLock size={18} />}
+          </motion.span>
+        </AnimatePresence>
+        {!gate.canSave ? `Locked · ${left} check${left > 1 ? 's' : ''} left` : outside ? 'Save entry (outside window)' : 'Save entry'}
+      </motion.button>
+    </Screen>
+  );
+}
