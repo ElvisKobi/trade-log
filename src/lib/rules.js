@@ -121,7 +121,7 @@ export function summary({ trades, settings }) {
     followedCount: followed.length,
     phase: Math.min(closed.length, settings.phaseTrades),
     equity,
-    bySetup: group('setup', ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Breakout']),
+    bySetup: group('setup', ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Fakeout reversal', 'Breakout']),
     byInstrument: group('index'),
     byEmotion: group('emotionBefore'),
     byMistake: group('mistake'),
@@ -142,11 +142,11 @@ export function summary({ trades, settings }) {
 export function tradesCsv(trades, settings) {
   const head = ['Date', 'Time', 'Index', 'Setup', 'Buy/Sell', 'P/L ($)', 'All rules followed?', 'Size', 'Entry',
     'Stop loss', 'Take profit', 'Exit', 'Risk at SL ($)', 'In window?', 'Cooldown done?', 'Candle close confirmed?',
-    'SL set?', 'Risk within limit?', 'Emotion before entry', 'Emotion after exit', 'Mistake (if any)', 'Notes'];
+    'SL set?', 'Risk within limit?', 'Emotion before entry', 'Emotion after exit', 'Mistake (if any)', 'Notes', 'Account'];
   const yn = b => (b ? 'Yes' : 'No');
   const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rows = trades.map(t => [t.date, fmtTime(t.time), t.index, t.setup, t.side, t.status === 'closed' ? t.pnl : '',
     yn(t.allRules), t.size, t.entry, t.sl, t.tp, t.exit ?? '', t.riskAtSl, yn(t.inWindow), t.cooldownOk ? 'TRUE' : 'FALSE', t.candleClose ? 'TRUE' : 'FALSE',
-    yn(t.slSet), yn(t.riskOk), t.emotionBefore, t.emotionAfter ?? '', t.mistake ?? '', t.notes ?? '']);
+    yn(t.slSet), yn(t.riskOk), t.emotionBefore, t.emotionAfter ?? '', t.mistake ?? '', t.notes ?? '', t.demo ? 'Demo' : 'Real']);
   return [head, ...rows].map(r => r.map(esc).join(',')).join('\n');
 }

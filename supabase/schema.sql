@@ -47,6 +47,7 @@ select
   data->>'inWindow'      as in_window,
   data->>'allRules'      as all_rules_followed,
   data->>'notes'         as notes,
-  updated_at
+  updated_at,
+  coalesce((data->>'demo')::boolean, false) as demo
 from trades
 order by data->>'openedAt' desc;

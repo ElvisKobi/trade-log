@@ -30,7 +30,8 @@ export const DEFAULT_SETTINGS = {
 
 
 
-export const SETUPS = ['Bounce', 'Breakout (close)', 'Breakout (retest)'];
+export const SETUPS = ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Fakeout reversal'];
+export const ACCOUNTS = ['Real', 'Demo'];
 export const SIDES = ['Buy', 'Sell'];
 
 export const EMOTIONS_BEFORE = [
@@ -48,8 +49,12 @@ export const STRESS = ['Low', 'Medium', 'High'];
 
 export const RULES = [
   'Trade only inside the window. The app and MT5 stay closed outside it.',
-  'Trendline setup only. Wait for the candle to CLOSE at the line.',
-  'Bounce = closes back with a rejection wick. Breakout = a full candle closes through: enter at the close if the stop is within budget, otherwise a limit order at the line for the retest, or skip. Unclear = no trade.',
+  'Trendline from the 4H chart (2-3 touches). Decide only on a CLOSED M5 candle. The close picks the setup, not me.',
+  'Bounce: wick touches the line, body closes back, wick at least as long as the body. Stop 1-2 pts past the wick low.',
+  'Breakout (close): a full body closes through. Enter at the close only if the stop (1-2 pts past the line) is 5 pts or less.',
+  'Breakout (retest): stop too far? Limit 0.5-1 pt in front of the line, stop 1-2 pts past it. Cancel after 6 candles or a close back through.',
+  'Fakeout reversal (demo only until 30 trades): closes through, then closes back. Wait for the pullback to the line, stop 5 pts max, target just before the other line. Never straight after a stop-out.',
+  'No trade: closes on the line, doji, triangle tip, unsure which setup, target under 1.5R, or I want my loss back.',
   'One entry per idea. No second position within 5 minutes.',
   'Every order has a stop loss, and the loss at the stop is under the max per trade.',
   'Wait the cooldown after every closed trade, win or loss.',
@@ -59,5 +64,5 @@ export const RULES = [
   'Phase 1: the next 30 trades follow every rule. The win is following the rules.',
   'Capital grows from my paycheck, not from sizing up.',
   'Flat by 9 PM. Nothing open while I sleep.',
-  'Take profit is set when I enter (2R). MT5 closes the trade, not my fear.',
+  'Take profit is set when I enter, just before the next swing or line, 1.5R or more. MT5 closes the trade, not my fear.',
 ];

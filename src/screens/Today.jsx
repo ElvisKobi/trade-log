@@ -6,12 +6,14 @@ import { useStore } from '../data/store.jsx';
 import { dayStats, summary, todayStr, fmtTime, timeStr, money, toMin, cooldownLeft, fmtCountdown } from '../lib/rules.js';
 
 export default function Today({ now, go }) {
-  const { trades, settings } = useStore();
+  const { trades: allTrades, settings } = useStore();
+  // Today's limits, cooldown and phase count use real-account trades only.
+  const trades = allTrades.filter(t => !t.demo);
   const day = dayStats({ trades, settings, date: todayStr(now) });
   const all = summary({ trades, settings });
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const cd = cooldownLeft({ now, settings, trades });
-  const open = trades.filter(t => t.status === 'open').length;
+  const open = allTrades.filter(t => t.status === 'open').length;
 
   let banner;
   if (day.stop) banner = { kind: 'stop', tag: 'STOP', title: day.stopReason, body: 'You are done for today. Log your mindset, close MT5, and go do something away from the screen.' };

@@ -3,7 +3,8 @@ import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, PieChart, Pie, Cell,
   BarChart, Bar as RBar, ReferenceLine, CartesianGrid,
 } from 'recharts';
-import { Screen, CountUp } from '../components/ui.jsx';
+import { useState } from 'react';
+import { Screen, CountUp, Picker } from '../components/ui.jsx';
 import { IconGear } from '../components/icons.jsx';
 import { useStore } from '../data/store.jsx';
 import { summary, money } from '../lib/rules.js';
@@ -37,8 +38,13 @@ const tip = {
 };
 
 export default function Summary({ go }) {
-  const { trades, settings } = useStore();
+  const { trades: allTrades, settings } = useStore();
+  // Real / Demo / All filter. Real is the default so demo tests never
+  // blur your real numbers.
+  const [acct, setAcct] = useState('Real');
+  const trades = acct === 'All' ? allTrades : allTrades.filter(t => !!t.demo === (acct === 'Demo'));
   const s = summary({ trades, settings });
+  const filter = <Picker options={['Real', 'Demo', 'All']} value={acct} onChange={setAcct} />;
   const pal = getTheme(settings.theme).chart;
 
   const gear = <button className="icon-btn" aria-label="Settings" onClick={() => go('settings')}><IconGear size={20} /></button>;
@@ -46,13 +52,15 @@ export default function Summary({ go }) {
   if (!s.count) {
     return (
       <Screen eyebrow="All time" title="Summary" right={gear}>
+        {filter}
         <div className="card empty">Charts appear after your first closed trade.<br />Log an entry, close it, and come back.</div>
       </Screen>
     );
   }
 
   return (
-    <Screen eyebrow={`All time · ${s.count} closed trade${s.count === 1 ? "" : "s"}`} title="Summary" right={gear}>
+    <Screen eyebrow={`${acct} · ${s.count} closed trade${s.count === 1 ? "" : "s"}`} title="Summary" right={gear}>
+      {filter}
       <div className="grid2">
         <div className="card stat">
           <span className="k">Balance</span>

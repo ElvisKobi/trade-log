@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Screen, Field, Picker, Check } from '../components/ui.jsx';
 import { IconLock, IconUnlock, IconGear } from '../components/icons.jsx';
 import { useStore, newId } from '../data/store.jsx';
-import { SETUPS, SIDES, EMOTIONS_BEFORE } from '../data/defaults.js';
+import { SETUPS, SIDES, EMOTIONS_BEFORE, ACCOUNTS } from '../data/defaults.js';
 import { entryChecks, todayStr, timeStr, fmtTime, money } from '../lib/rules.js';
 
 export default function LogEntry({ now, go, toast }) {
@@ -23,6 +23,7 @@ export default function LogEntry({ now, go, toast }) {
   const blank = () => ({
     index: firstIndex, other: '', size: sizeFor(firstIndex), setup: '', side: 'Buy',
     entry: '', sl: '', tp: '', riskAtSl: '', emotionBefore: '', candleClose: false,
+    account: last?.demo ? 'Demo' : 'Real',
   });
   const [f, setF] = useState(blank);
   const set = k => e => setF(p => ({ ...p, [k]: e?.target ? e.target.value : e }));
@@ -33,7 +34,11 @@ export default function LogEntry({ now, go, toast }) {
   };
   const instrumentName = f.index === '__other' ? f.other.trim() : f.index;
 
-  const gate = useMemo(() => entryChecks({ now, form: { ...f, index: instrumentName }, settings, trades }), [now, f, settings, trades]);
+  // Real and demo trades are checked separately: demo trades never use up
+  // the real account's daily limits or cooldown, and the other way round.
+  const isDemo = f.account === 'Demo';
+  const sameAcct = useMemo(() => trades.filter(t => !!t.demo === isDemo), [trades, isDemo]);
+  const gate = useMemo(() => entryChecks({ now, form: { ...f, index: instrumentName }, settings, trades: sameAcct }), [now, f, settings, sameAcct]);
   const left = gate.checks.filter(c => !c.ok && !c.soft).length;
   const outside = gate.canSave && !gate.inWindow;
 
@@ -44,7 +49,7 @@ export default function LogEntry({ now, go, toast }) {
       id: newId(), status: 'open', date: todayStr(now), time: timeStr(now), openedAt: now.toISOString(),
       index: instrumentName, setup: f.setup, side: f.side, size: Number(f.size) || f.size,
       entry: Number(f.entry) || f.entry, sl: Number(f.sl), tp: f.tp === '' ? '' : Number(f.tp),
-      riskAtSl: Number(f.riskAtSl), plannedR: gate.rr.r != null ? +gate.rr.r.toFixed(2) : null, emotionBefore: f.emotionBefore, candleClose: f.candleClose,
+      demo: isDemo, riskAtSl: Number(f.riskAtSl), plannedR: gate.rr.r != null ? +gate.rr.r.toFixed(2) : null, emotionBefore: f.emotionBefore, candleClose: f.candleClose,
       inWindow: gate.inWindow, slSet: gate.slSet, riskOk: gate.riskOk, cooldownOk: gate.cooldownOk,
       allRules: gate.allOk,
     });
@@ -56,6 +61,11 @@ export default function LogEntry({ now, go, toast }) {
   return (
     <Screen eyebrow={`Step 1 of 2 · ${fmtTime(timeStr(now))}`} title="Before entry"
       right={<button className="icon-btn" aria-label="Settings" onClick={() => go('settings')}><IconGear size={20} /></button>}>
+
+      <div className="stack" style={{ gap: 6 }}>
+        <span className="label">Account</span>
+        <Picker options={ACCOUNTS} value={f.account} onChange={set('account')} />
+      </div>
 
       <div className="grid2">
         <Field label="Index">
@@ -77,7 +87,7 @@ export default function LogEntry({ now, go, toast }) {
 
       <div>
         <span className="label">Setup</span>
-        <Picker options={SETUPS} value={f.setup} onChange={set('setup')} />
+        <Picker options={SETUPS} value={f.setup} onChange={set('setup')} cols={2} />
       </div>
       <Picker options={SIDES} value={f.side} onChange={set('side')} />
 

@@ -64,7 +64,7 @@ export default function CloseTrade({ now, go, toast }) {
                 <span style={{ fontSize: 12, color: on ? 'var(--accent)' : 'var(--muted)' }}>{on ? 'Selected' : 'Open'}</span>
               </div>
               <div className="muted num" style={{ fontSize: 12, marginTop: 4 }}>
-                {t.setup} · {fmtTime(t.time)} · in {t.entry} · SL {t.sl} · risk {money(t.riskAtSl)}
+                {t.demo ? 'DEMO · ' : ''}{t.setup} · {fmtTime(t.time)} · in {t.entry} · SL {t.sl} · risk {money(t.riskAtSl)}
               </div>
             </button>
           );
