@@ -125,3 +125,30 @@ export function NumberInput({ value, onCommit, placeholder, ariaLabel }) {
       onBlur={() => { setEditing(false); if (!valid(draft)) setDraft(value == null ? '' : String(value)); }} />
   );
 }
+
+// A text box that suggests values you've used before, using the browser's
+// own suggestion list (shows above the keyboard on a phone).
+export function SuggestInput({ options = [], ...props }) {
+  const id = useId();
+  return (
+    <>
+      <input className="input" list={id} autoComplete="off" {...props} />
+      <datalist id={id}>{options.map(o => <option key={o} value={o} />)}</datalist>
+    </>
+  );
+}
+
+// Tappable chips under a long text box (like Notes) showing past entries
+// that match what you're typing. Tapping one fills it in.
+export function SuggestChips({ suggestions, onPick }) {
+  if (!suggestions.length) return null;
+  return (
+    <div className="chips" style={{ marginTop: 6 }}>
+      <span className="muted" style={{ fontSize: 12, alignSelf: 'center' }}>Used before:</span>
+      {suggestions.map(s => (
+        <button key={s} type="button" className="chip" onClick={() => onPick(s)}
+          style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s}</button>
+      ))}
+    </div>
+  );
+}

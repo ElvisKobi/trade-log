@@ -1,11 +1,11 @@
 // Settings: theme, limits, times, your rules, export and backup.
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Screen, Field, NumberInput } from '../components/ui.jsx';
+import { Screen, Field, NumberInput, SuggestInput } from '../components/ui.jsx';
 import { useStore } from '../data/store.jsx';
 import { RULES } from '../data/defaults.js';
 import { THEMES } from '../theme/themes.js';
-import { tradesCsv } from '../lib/rules.js';
+import { tradesCsv, pastValues } from '../lib/rules.js';
 import { supabase } from '../data/supabase.js';
 
 function download(name, text, type) {
@@ -89,7 +89,8 @@ export default function Settings({ go, toast }) {
           </div>
         ))}
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 84px 40px', gap: 8, alignItems: 'center', paddingTop: 4, borderTop: '1px solid var(--border)' }}>
-          <input className="input" aria-label="New instrument name" placeholder="Add: e.g. Micro Crude (MCL)" value={newName}
+          <SuggestInput aria-label="New instrument name" placeholder="Add: e.g. Micro Crude (MCL)" value={newName}
+            options={pastValues(trades, 'index', { exclude: instruments.map(i => i.name) })}
             onChange={e => setNewName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') addInstrument(); }} />
           <input className="input num" aria-label="New instrument default size" inputMode="decimal" placeholder="Size" value={newSize}
             onChange={e => setNewSize(e.target.value)} />

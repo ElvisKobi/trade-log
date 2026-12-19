@@ -8,6 +8,7 @@
 export const DEFAULT_INSTRUMENTS = [
   { name: 'Volatility 10 (1s)', size: 0.5 },
   { name: 'Volatility 10', size: 0.5 },
+  {name: 'Spredix 400 index', size: 0.001}
 ];
 
 export const DEFAULT_SETTINGS = {

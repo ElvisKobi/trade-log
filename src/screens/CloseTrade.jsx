@@ -1,10 +1,10 @@
 // Step 2: after exit. Pick the open trade, fill in the result and how it felt.
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Screen, Field, Picker } from '../components/ui.jsx';
+import { Screen, Field, Picker, SuggestChips } from '../components/ui.jsx';
 import { useStore } from '../data/store.jsx';
 import { EMOTIONS_AFTER, MISTAKES, EXIT_TYPES } from '../data/defaults.js';
-import { fmtTime, toMin, money } from '../lib/rules.js';
+import { fmtTime, toMin, money, pastValues, matching } from '../lib/rules.js';
 
 export default function CloseTrade({ now, go, toast }) {
   const { trades, settings, saveTrade, deleteTrade } = useStore();
@@ -12,6 +12,8 @@ export default function CloseTrade({ now, go, toast }) {
   const [selId, setSel] = useState(open[0]?.id);
   const sel = open.find(t => t.id === selId) || open[0];
   const pastFlat = now.getHours() * 60 + now.getMinutes() >= toMin(settings.flatBy);
+  // Notes you've written before, for suggestions while you type
+  const pastNotes = pastValues(trades, 'notes', { limit: 200 });
   const blank = { exitType: '', exit: '', pnl: '', emotionAfter: '', mistake: '', notes: '' };
   const [f, setF] = useState(blank);
   const set = k => e => setF(p => ({ ...p, [k]: e?.target ? e.target.value : e }));
@@ -123,6 +125,7 @@ export default function CloseTrade({ now, go, toast }) {
       </div>
       <Field label="Notes">
         <textarea className="input" rows={3} value={f.notes} onChange={set('notes')} placeholder="What did I see? Did I follow the plan?" />
+        <SuggestChips suggestions={matching(pastNotes, f.notes)} onPick={v => setF(p => ({ ...p, notes: v }))} />
       </Field>
 
       <button className="primary" disabled={!ready} onClick={save}>Save and close trade</button>

@@ -126,7 +126,7 @@ export function summary({ trades, settings }) {
     followedCount: followed.length,
     phase: Math.min(closed.length, settings.phaseTrades),
     equity,
-    bySetup: group('setup', ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Fakeout reversal', 'Liquidity sweep', 'Breakout']),
+    bySetup: group('setup', ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Fakeout reversal', 'Liquidity sweep', 'Break of structure', 'Breakout']),
     byInstrument: group('index'),
     byEmotion: group('emotionBefore'),
     byMistake: group('mistake'),
@@ -155,4 +155,29 @@ export function tradesCsv(trades, settings) {
     yn(t.allRules), t.size, t.entry, t.sl, t.tp, t.exit ?? '', t.riskAtSl, yn(t.inWindow), t.cooldownOk ? 'TRUE' : 'FALSE', t.candleClose ? 'TRUE' : 'FALSE',
     yn(t.slSet), yn(t.riskOk), t.emotionBefore, t.emotionAfter ?? '', t.mistake ?? '', t.notes ?? '', t.demo ? 'Demo' : 'Real', t.exitType ?? '']);
   return [head, ...rows].map(r => r.map(esc).join(',')).join('\n');
+}
+
+// ---------- suggestions ----------
+// Unique values you've typed before for one field (e.g. 'index' or
+// 'notes'), newest first. Used to suggest them as you type.
+export function pastValues(trades, key, { exclude = [], limit = 30 } = {}) {
+  const skip = new Set(exclude.map(v => String(v).trim().toLowerCase()));
+  const seen = new Set(), out = [];
+  for (const t of [...trades].sort((a, b) => (b.openedAt || '').localeCompare(a.openedAt || ''))) {
+    const v = String(t[key] ?? '').trim();
+    const k = v.toLowerCase();
+    if (!v || seen.has(k) || skip.has(k)) continue;
+    seen.add(k); out.push(v);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+// Past values that contain what you've typed so far (case doesn't matter),
+// best matches first: ones that start with it, then ones that contain it.
+export function matching(options, typed, max = 3) {
+  const q = typed.trim().toLowerCase();
+  if (q.length < 2) return [];
+  const hits = options.filter(o => o.toLowerCase() !== q && o.toLowerCase().includes(q));
+  return [...hits.filter(o => o.toLowerCase().startsWith(q)), ...hits.filter(o => !o.toLowerCase().startsWith(q))].slice(0, max);
 }

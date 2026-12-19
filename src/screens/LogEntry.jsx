@@ -1,11 +1,11 @@
 // Step 1: before entry. Every rule check must pass before Save unlocks.
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Screen, Field, Picker, Check } from '../components/ui.jsx';
+import { Screen, Field, Picker, Check, SuggestInput } from '../components/ui.jsx';
 import { IconLock, IconUnlock, IconGear } from '../components/icons.jsx';
 import { useStore, newId } from '../data/store.jsx';
 import { SETUPS, SIDES, EMOTIONS_BEFORE, ACCOUNTS } from '../data/defaults.js';
-import { entryChecks, todayStr, timeStr, fmtTime, money } from '../lib/rules.js';
+import { entryChecks, todayStr, timeStr, fmtTime, money, pastValues } from '../lib/rules.js';
 
 export default function LogEntry({ now, go, toast }) {
   const { trades, settings, saveTrade } = useStore();
@@ -33,6 +33,8 @@ export default function LogEntry({ now, go, toast }) {
     setF(p => ({ ...p, index: name, size: name === '__other' ? p.size : sizeFor(name) }));
   };
   const instrumentName = f.index === '__other' ? f.other.trim() : f.index;
+  // Instruments you've traded before that aren't already in the dropdown
+  const pastInstruments = useMemo(() => pastValues(trades, 'index', { exclude: instruments.map(i => i.name) }), [trades, instruments]);
 
   // Real and demo trades are checked separately: demo trades never use up
   // the real account's daily limits or cooldown, and the other way round.
@@ -84,7 +86,7 @@ export default function LogEntry({ now, go, toast }) {
 
       {f.index === '__other' && (
         <Field label="Instrument name">
-          <input className="input" value={f.other} onChange={set('other')} placeholder="e.g. Micro Crude (MCL)" />
+          <SuggestInput options={pastInstruments} value={f.other} onChange={set('other')} placeholder="e.g. Micro Crude (MCL)" />
         </Field>
       )}
 
