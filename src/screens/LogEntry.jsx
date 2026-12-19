@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Screen, Field, Picker, Check, SuggestInput } from '../components/ui.jsx';
 import { IconLock, IconUnlock, IconGear } from '../components/icons.jsx';
 import { useStore, newId } from '../data/store.jsx';
-import { SETUPS, SIDES, EMOTIONS_BEFORE, ACCOUNTS } from '../data/defaults.js';
+import { SETUPS, SIDES, EMOTIONS_BEFORE, ACCOUNTS, DEFAULT_SETUP_CHECKS } from '../data/defaults.js';
 import { entryChecks, todayStr, timeStr, fmtTime, money, pastValues } from '../lib/rules.js';
 
 export default function LogEntry({ now, go, toast }) {
@@ -23,7 +23,7 @@ export default function LogEntry({ now, go, toast }) {
   const blank = () => ({
     index: firstIndex, other: '', size: sizeFor(firstIndex), setup: '', side: 'Buy',
     entry: '', sl: '', tp: '', riskAtSl: '', emotionBefore: '', candleClose: false,
-    account: last?.demo ? 'Demo' : 'Real',
+    account: last?.demo ? 'Demo' : 'Real', ticks: {},
   });
   const [f, setF] = useState(blank);
   const set = k => e => setF(p => ({ ...p, [k]: e?.target ? e.target.value : e }));
@@ -33,6 +33,11 @@ export default function LogEntry({ now, go, toast }) {
     setF(p => ({ ...p, index: name, size: name === '__other' ? p.size : sizeFor(name) }));
   };
   const instrumentName = f.index === '__other' ? f.other.trim() : f.index;
+  // The picked setup's own checklist (from Settings). Reminders only.
+  const setupItems = f.setup ? (settings.setupChecks?.[f.setup] ?? DEFAULT_SETUP_CHECKS[f.setup] ?? []).filter(i => i.trim()) : [];
+  const pickSetup = s => setF(p => ({ ...p, setup: s, ticks: {} }));
+  const toggleTick = item => setF(p => ({ ...p, ticks: { ...p.ticks, [item]: !p.ticks[item] } }));
+  const ticked = setupItems.filter(i => f.ticks[i]).length;
   // Instruments you've traded before that aren't already in the dropdown
   const pastInstruments = useMemo(() => pastValues(trades, 'index', { exclude: instruments.map(i => i.name) }), [trades, instruments]);
 
@@ -57,6 +62,8 @@ export default function LogEntry({ now, go, toast }) {
       demo: isDemo, riskAtSl: Number(f.riskAtSl), plannedR: gate.rr.r != null ? +gate.rr.r.toFixed(2) : null, emotionBefore: f.emotionBefore, candleClose: f.candleClose,
       inWindow: gate.inWindow, slSet: gate.slSet, riskOk: gate.riskOk, cooldownOk: gate.cooldownOk,
       allRules: gate.allOk,
+      setupChecklist: setupItems.map(item => ({ item, ticked: !!f.ticks[item] })),
+      setupChecklistDone: setupItems.length ? ticked === setupItems.length : null,
     });
     setF(blank());
     toast('Entry saved. Close it on the Close tab when it ends.');
@@ -92,7 +99,19 @@ export default function LogEntry({ now, go, toast }) {
 
       <div>
         <span className="label">Setup</span>
-        <Picker options={SETUPS} value={f.setup} onChange={set('setup')} cols={2} />
+        <Picker options={SETUPS} value={f.setup} onChange={pickSetup} cols={2} />
+        {f.setup && setupItems.length > 0 && (
+          <div className="card" style={{ marginTop: 8, padding: '6px 14px' }}>
+            <div className="row" style={{ fontSize: 13, padding: '6px 0' }}>
+              <strong>{f.setup} checklist</strong>
+              <span className="muted num">{ticked}/{setupItems.length}</span>
+            </div>
+            {setupItems.map(item => (
+              <Check key={item} ok={!!f.ticks[item]} label={item} tag="reminder" onClick={() => toggleTick(item)} />
+            ))}
+          </div>
+        )}
+        {!f.setup && <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Pick a setup to see its checklist.</div>}
       </div>
       <Picker options={SIDES} value={f.side} onChange={set('side')} />
 

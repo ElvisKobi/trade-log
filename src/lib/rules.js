@@ -131,6 +131,13 @@ export function summary({ trades, settings }) {
     byEmotion: group('emotionBefore'),
     byMistake: group('mistake'),
     byExit: group('exitType', ['Hit take profit', 'Hit stop loss', 'Closed it myself']),
+    // Setup checklist fully ticked vs items skipped (trades logged before
+    // checklists existed are left out)
+    byChecklist: (() => {
+      const g = { done: { name: 'Checklist complete', trades: 0, wins: 0, pnl: 0 }, skip: { name: 'Items skipped', trades: 0, wins: 0, pnl: 0 } };
+      for (const t of closed) { if (t.setupChecklistDone == null) continue; const k = t.setupChecklistDone ? g.done : g.skip; k.trades++; k.pnl += t.pnl; if (t.pnl > 0) k.wins++; }
+      return Object.values(g).filter(x => x.trades).map(x => ({ ...x, pnl: +x.pnl.toFixed(2), winRate: x.wins / x.trades }));
+    })(),
     byWindow: (() => {
       const g = { in: { name: 'Inside window', trades: 0, wins: 0, pnl: 0 }, out: { name: 'Outside window', trades: 0, wins: 0, pnl: 0 } };
       for (const t of closed) { const k = t.inWindow === false ? g.out : g.in; k.trades++; k.pnl += t.pnl; if (t.pnl > 0) k.wins++; }
@@ -148,12 +155,12 @@ export function summary({ trades, settings }) {
 export function tradesCsv(trades, settings) {
   const head = ['Date', 'Time', 'Index', 'Setup', 'Buy/Sell', 'P/L ($)', 'All rules followed?', 'Size', 'Entry',
     'Stop loss', 'Take profit', 'Exit', 'Risk at SL ($)', 'In window?', 'Cooldown done?', 'Candle close confirmed?',
-    'SL set?', 'Risk within limit?', 'Emotion before entry', 'Emotion after exit', 'Mistake (if any)', 'Notes', 'Account', 'How closed'];
+    'SL set?', 'Risk within limit?', 'Emotion before entry', 'Emotion after exit', 'Mistake (if any)', 'Notes', 'Account', 'How closed', 'Setup checklist complete?'];
   const yn = b => (b ? 'Yes' : 'No');
   const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rows = trades.map(t => [t.date, fmtTime(t.time), t.index, t.setup, t.side, t.status === 'closed' ? t.pnl : '',
     yn(t.allRules), t.size, t.entry, t.sl, t.tp, t.exit ?? '', t.riskAtSl, yn(t.inWindow), t.cooldownOk ? 'TRUE' : 'FALSE', t.candleClose ? 'TRUE' : 'FALSE',
-    yn(t.slSet), yn(t.riskOk), t.emotionBefore, t.emotionAfter ?? '', t.mistake ?? '', t.notes ?? '', t.demo ? 'Demo' : 'Real', t.exitType ?? '']);
+    yn(t.slSet), yn(t.riskOk), t.emotionBefore, t.emotionAfter ?? '', t.mistake ?? '', t.notes ?? '', t.demo ? 'Demo' : 'Real', t.exitType ?? '', t.setupChecklistDone == null ? '' : yn(t.setupChecklistDone)]);
   return [head, ...rows].map(r => r.map(esc).join(',')).join('\n');
 }
 

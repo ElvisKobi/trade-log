@@ -8,8 +8,20 @@
 export const DEFAULT_INSTRUMENTS = [
   { name: 'Volatility 10 (1s)', size: 0.5 },
   { name: 'Volatility 10', size: 0.5 },
-  {name: 'Spredix 400 index', size: 0.001}
 ];
+
+// Each setup's own checklist, shown on the Log screen when you pick it.
+// Reminders only: they never lock Save, but the trade records which were
+// ticked. This is only the starting version; you edit the real lists in
+// Settings -> Setup checklists.
+export const DEFAULT_SETUP_CHECKS = {
+  'Bounce': ['The liquidity is at the line', 'Price touched or slightly swept the line', 'Body closed back on my side of the line', 'Wick at least as long as the body'],
+  'Breakout (close)': ['Full body closed past the line', 'Stop within budget from the close'],
+  'Breakout (retest)': ['Limit placed in front of the line', "I'll cancel if not filled in 6 candles"],
+  'Fakeout reversal': ['The liquidity was beyond the line', 'A candle closed through the line, then closed back', 'Waited for the pullback', 'Not straight after a stop-out'],
+  'Liquidity sweep': ['A clear swing high/low before the line got swept', 'Price turned without reaching the line', 'Candle closed back inside', 'Stop past the sweep wick'],
+  'Break of structure': ['Body closed past the last swing', 'Entering on the pullback to the broken level'],
+};
 
 export const DEFAULT_SETTINGS = {
   startBalance: 50,
@@ -27,12 +39,15 @@ export const DEFAULT_SETTINGS = {
   phaseTrades: 30,
   theme: 'midnightAmber',
   instruments: DEFAULT_INSTRUMENTS,
+  setupChecks: DEFAULT_SETUP_CHECKS,
 };
 
 
 
-export const SETUPS = ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Fakeout reversal', 'Liquidity sweep/grap', 'BOS'];
+export const SETUPS = ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Fakeout reversal', 'Liquidity sweep', 'Break of structure'];
 export const ACCOUNTS = ['Real', 'Demo'];
+
+
 export const SIDES = ['Buy', 'Sell'];
 
 export const EMOTIONS_BEFORE = [
@@ -59,6 +74,7 @@ export const RULES = [
   'Breakout (retest): stop too far? Limit 0.5-1 pt in front of the line, stop 1-2 pts past it. Cancel after 6 candles or a close back through.',
   'Fakeout reversal (demo only until 30 trades): closes through, then closes back. Wait for the pullback to the line, stop 5 pts max, target just before the other line. Never straight after a stop-out.',
   'Liquidity sweep (demo only until 30 trades): price wicks past a clear swing high/low, then a candle closes back inside. Stop just past the sweep wick, target the opposite swing.',
+  'Break of structure (demo only until 30 trades): a candle body closes past the last swing high (buy) or low (sell). Enter on the pullback to the broken level, stop just past the pullback swing, target the next swing.',
   'No trade: closes on the line, doji, triangle tip, unsure which setup, target under 1.5R, or I want my loss back.',
   'One entry per idea. No second position within 5 minutes.',
   'Every order has a stop loss. The loss at the stop stays under the max per trade; if the spread forces more, it is logged as a broken rule.',

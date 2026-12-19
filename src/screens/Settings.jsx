@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { Screen, Field, NumberInput, SuggestInput } from '../components/ui.jsx';
 import { useStore } from '../data/store.jsx';
 import { RULES } from '../data/defaults.js';
+import SetupChecksEditor from '../components/SetupChecksEditor.jsx';
 import { THEMES } from '../theme/themes.js';
 import { tradesCsv, pastValues } from '../lib/rules.js';
 import { supabase } from '../data/supabase.js';
@@ -120,6 +121,9 @@ export default function Settings({ go, toast }) {
         <Field label="Cooldown (minutes)"><NumberInput value={settings.cooldownMin} onCommit={v => updateSettings({ cooldownMin: v })} /></Field>
         <Field label="Phase length (trades)"><NumberInput value={settings.phaseTrades} onCommit={v => updateSettings({ phaseTrades: v })} /></Field>
       </div>
+
+      <span className="section-title">Setup checklists</span>
+      <SetupChecksEditor checks={settings.setupChecks} onChange={v => updateSettings({ setupChecks: v })} />
 
       <span className="section-title">My rules</span>
       <ol className="card" style={{ margin: 0, paddingLeft: 34, lineHeight: 1.5, fontSize: 14 }}>

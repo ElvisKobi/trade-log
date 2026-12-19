@@ -126,6 +126,20 @@ export default function Summary({ go }) {
         </ChartCard>
       </div>
 
+      {s.byChecklist.length > 0 && (
+        <div className="card stack" style={{ gap: 8 }}>
+          <div style={{ fontWeight: 600, fontSize: 14 }}>Setup checklist</div>
+          <div className="muted" style={{ fontSize: 12 }}>Do trades with every item ticked do better?</div>
+          {s.byChecklist.map(g => (
+            <div key={g.name} className="row" style={{ fontSize: 13 }}>
+              <span>{g.name}</span>
+              <span className="muted num">{g.trades} trade{g.trades === 1 ? '' : 's'} · {pct(g.winRate)} win</span>
+              <span className={`num ${g.pnl >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600 }}>{money(g.pnl, true)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {s.byExit.length > 0 && (
         <div className="card stack" style={{ gap: 8 }}>
           <div style={{ fontWeight: 600, fontSize: 14 }}>How trades ended</div>
