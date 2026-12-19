@@ -62,7 +62,8 @@ export function entryChecks({ now, form, settings, trades }) {
     { key: 'riskSet', label: 'Risk at stop filled in', ok: riskSet, auto: true },
     { key: 'risk', label: !riskSet || riskOk ? `Risk at stop ≤ ${money(settings.maxLossPerTrade)}` : `Risk ${money(risk)} is over ${money(settings.maxLossPerTrade)}: logged as a broken rule`, ok: riskOk, auto: true, soft: riskSet },
     { key: 'tp', label: rr.r == null ? `Take profit set (at least ${minR}R)` : !rr.sideOk ? 'Stop is on the wrong side for this direction' : tpOk ? `Take profit set: ${rr.r.toFixed(1)}R` : `Take profit only ${rr.r.toFixed(1)}R (need ${minR}R)`, ok: tpOk && rr.sideOk, auto: true },
-    { key: 'candle', label: 'Candle closed at the line', ok: !!form.candleClose, auto: false },
+    // (The old manual 'Candle closed at the line' check was removed: each
+    // setup's own checklist now covers what the candle must do.)
     { key: 'setup', label: 'Instrument, setup and emotion picked', ok: !!form.index && !!form.setup && !!form.emotionBefore, auto: true },
   ];
   const canSave = checks.every(c => c.ok || c.soft);
