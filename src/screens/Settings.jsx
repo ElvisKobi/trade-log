@@ -1,7 +1,7 @@
 // Settings: theme, limits, times, your rules, export and backup.
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Screen, Field } from '../components/ui.jsx';
+import { Screen, Field, NumberInput } from '../components/ui.jsx';
 import { useStore } from '../data/store.jsx';
 import { RULES } from '../data/defaults.js';
 import { THEMES } from '../theme/themes.js';
@@ -17,7 +17,6 @@ function download(name, text, type) {
 export default function Settings({ go, toast }) {
   const store = useStore();
   const { settings, updateSettings, trades, sessions } = store;
-  const num = k => e => updateSettings({ [k]: Number(e.target.value) });
   const txt = k => e => updateSettings({ [k]: e.target.value });
 
   // ---- Instruments: your own list; old trades keep their names ----
@@ -100,14 +99,14 @@ export default function Settings({ go, toast }) {
 
       <span className="section-title">Money</span>
       <div className="grid2">
-        <Field label="Starting balance ($)"><input className="input num" type="number" step="1" value={settings.startBalance} onChange={num('startBalance')} /></Field>
-        <Field label="Monthly top-up ($)"><input className="input num" type="number" step="1" value={settings.monthlyTopUp} onChange={num('monthlyTopUp')} /></Field>
-        <Field label="Max loss per trade ($)"><input className="input num" type="number" step="0.5" value={settings.maxLossPerTrade} onChange={num('maxLossPerTrade')} /></Field>
-        <Field label="Daily loss limit ($)"><input className="input num" type="number" step="0.5" value={settings.dailyLossLimit} onChange={num('dailyLossLimit')} /></Field>
-        <Field label="Daily profit target ($)"><input className="input num" type="number" step="0.5" value={settings.dailyProfitTarget} onChange={num('dailyProfitTarget')} /></Field>
-        <Field label="Take-profit target (R)"><input className="input num" type="number" step="0.5" value={settings.targetR ?? 2} onChange={num('targetR')} /></Field>
-        <Field label="Minimum R to enter"><input className="input num" type="number" step="0.5" value={settings.minR ?? 1.5} onChange={num('minR')} /></Field>
-        <Field label="Max trades per day"><input className="input num" type="number" step="1" value={settings.maxTradesPerDay} onChange={num('maxTradesPerDay')} /></Field>
+        <Field label="Starting balance ($)"><NumberInput value={settings.startBalance} onCommit={v => updateSettings({ startBalance: v })} /></Field>
+        <Field label="Monthly top-up ($)"><NumberInput value={settings.monthlyTopUp} onCommit={v => updateSettings({ monthlyTopUp: v })} /></Field>
+        <Field label="Max loss per trade ($)"><NumberInput value={settings.maxLossPerTrade} onCommit={v => updateSettings({ maxLossPerTrade: v })} /></Field>
+        <Field label="Daily loss limit ($)"><NumberInput value={settings.dailyLossLimit} onCommit={v => updateSettings({ dailyLossLimit: v })} /></Field>
+        <Field label="Daily profit target ($)"><NumberInput value={settings.dailyProfitTarget} onCommit={v => updateSettings({ dailyProfitTarget: v })} /></Field>
+        <Field label="Take-profit target (R)"><NumberInput value={settings.targetR ?? 2} onCommit={v => updateSettings({ targetR: v })} /></Field>
+        <Field label="Minimum R to enter"><NumberInput value={settings.minR ?? 1.5} onCommit={v => updateSettings({ minR: v })} /></Field>
+        <Field label="Max trades per day"><NumberInput value={settings.maxTradesPerDay} onCommit={v => updateSettings({ maxTradesPerDay: v })} /></Field>
       </div>
 
       <span className="section-title">Time</span>
@@ -117,8 +116,8 @@ export default function Settings({ go, toast }) {
         <Field label="Flat by"><input className="input num" type="time" value={settings.flatBy} onChange={txt('flatBy')} /></Field>
       </div>
       <div className="grid2">
-        <Field label="Cooldown (minutes)"><input className="input num" type="number" value={settings.cooldownMin} onChange={num('cooldownMin')} /></Field>
-        <Field label="Phase length (trades)"><input className="input num" type="number" value={settings.phaseTrades} onChange={num('phaseTrades')} /></Field>
+        <Field label="Cooldown (minutes)"><NumberInput value={settings.cooldownMin} onCommit={v => updateSettings({ cooldownMin: v })} /></Field>
+        <Field label="Phase length (trades)"><NumberInput value={settings.phaseTrades} onCommit={v => updateSettings({ phaseTrades: v })} /></Field>
       </div>
 
       <span className="section-title">My rules</span>

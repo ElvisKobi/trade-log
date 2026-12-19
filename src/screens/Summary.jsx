@@ -126,6 +126,20 @@ export default function Summary({ go }) {
         </ChartCard>
       </div>
 
+      {s.byExit.length > 0 && (
+        <div className="card stack" style={{ gap: 8 }}>
+          <div style={{ fontWeight: 600, fontSize: 14 }}>How trades ended</div>
+          <div className="muted" style={{ fontSize: 12 }}>Many "Closed it myself" winners = cutting winners early.</div>
+          {s.byExit.map(g => (
+            <div key={g.name} className="row" style={{ fontSize: 13 }}>
+              <span>{g.name === '—' ? 'Not recorded' : g.name}</span>
+              <span className="muted num">{g.trades} trade{g.trades === 1 ? '' : 's'} · {pct(g.winRate)} win</span>
+              <span className={`num ${g.pnl >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600 }}>{money(g.pnl, true)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="card stack" style={{ gap: 8 }}>
         <div style={{ fontWeight: 600, fontSize: 14 }}>By setup</div>
         {s.bySetup.map((g, i) => (

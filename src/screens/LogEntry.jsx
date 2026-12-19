@@ -41,10 +41,13 @@ export default function LogEntry({ now, go, toast }) {
   const gate = useMemo(() => entryChecks({ now, form: { ...f, index: instrumentName }, settings, trades: sameAcct }), [now, f, settings, sameAcct]);
   const left = gate.checks.filter(c => !c.ok && !c.soft).length;
   const outside = gate.canSave && !gate.inWindow;
+  const overRisk = gate.canSave && !gate.riskOk;
+  const flagged = outside || overRisk; // saves allowed, but logged as a broken rule
 
   function save() {
     if (!gate.canSave) return;
     if (outside && !confirm('You are outside your trading window. Save this entry as a broken rule ("Outside window")?')) return;
+    if (overRisk && !confirm(`Risk ${money(Number(f.riskAtSl))} is over your ${money(settings.maxLossPerTrade)} max. Save this entry as a broken rule ("Risk over limit")?`)) return;
     saveTrade({
       id: newId(), status: 'open', date: todayStr(now), time: timeStr(now), openedAt: now.toISOString(),
       index: instrumentName, setup: f.setup, side: f.side, size: Number(f.size) || f.size,
@@ -130,14 +133,14 @@ export default function LogEntry({ now, go, toast }) {
       <motion.button className="primary" disabled={!gate.canSave} onClick={save}
         animate={gate.canSave ? { scale: [1, 1.03, 1] } : { scale: 1 }} transition={{ duration: 0.35 }}
         style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8,
-          ...(outside ? { background: 'var(--warn)', color: 'var(--bg)' } : {}) }}>
+          ...(flagged ? { background: 'var(--warn)', color: 'var(--bg)' } : {}) }}>
         <AnimatePresence mode="wait" initial={false}>
           <motion.span key={gate.canSave ? 'u' : 'l'} initial={{ rotate: -30, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }}
             exit={{ rotate: 30, opacity: 0 }} transition={{ duration: 0.2 }} style={{ display: 'grid' }}>
             {gate.canSave ? <IconUnlock size={18} /> : <IconLock size={18} />}
           </motion.span>
         </AnimatePresence>
-        {!gate.canSave ? `Locked · ${left} check${left > 1 ? 's' : ''} left` : outside ? 'Save entry (outside window)' : 'Save entry'}
+        {!gate.canSave ? `Locked · ${left} check${left > 1 ? 's' : ''} left` : outside && overRisk ? 'Save entry (2 broken rules)' : outside ? 'Save entry (outside window)' : overRisk ? 'Save entry (risk over limit)' : 'Save entry'}
       </motion.button>
     </Screen>
   );

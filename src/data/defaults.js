@@ -30,19 +30,22 @@ export const DEFAULT_SETTINGS = {
 
 
 
-export const SETUPS = ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Fakeout reversal'];
+export const SETUPS = ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Fakeout reversal', 'Liquidity sweep'];
 export const ACCOUNTS = ['Real', 'Demo'];
 export const SIDES = ['Buy', 'Sell'];
 
 export const EMOTIONS_BEFORE = [
   'Calm', 'Confident', 'Bored', 'Impatient', 'FOMO', 'Chasing a big day', 'Revenge / frustrated',
 ];
+// How a trade ended. MT5 can close it for you (stop or target), or you close it.
+export const EXIT_TYPES = ['Hit take profit', 'Hit stop loss', 'Closed it myself'];
+
 export const EMOTIONS_AFTER = [
   'Calm', 'Relieved', 'Satisfied', 'Want more', 'Want to win it back', 'Frustrated / angry', 'Anxious',
 ];
 export const MISTAKES = [
   'None (clean trade)', 'Revenge trade', 'FOMO entry', 'Chased after a win', 'Sized up',
-  'No stop loss', 'Moved or removed stop', 'Entered before candle close', 'Closed early (fear)', 'Outside window', 'Held past 9 PM',
+  'No stop loss', 'Moved or removed stop', 'Entered before candle close', 'Closed early (fear)', 'Outside window', 'Risk over limit', 'Held past 9 PM',
 ];
 export const MOODS = ['Great', 'Good', 'Okay', 'Low', 'Bad'];
 export const STRESS = ['Low', 'Medium', 'High'];
@@ -54,9 +57,10 @@ export const RULES = [
   'Breakout (close): a full body closes through. Enter at the close only if the stop (1-2 pts past the line) is 5 pts or less.',
   'Breakout (retest): stop too far? Limit 0.5-1 pt in front of the line, stop 1-2 pts past it. Cancel after 6 candles or a close back through.',
   'Fakeout reversal (demo only until 30 trades): closes through, then closes back. Wait for the pullback to the line, stop 5 pts max, target just before the other line. Never straight after a stop-out.',
+  'Liquidity sweep (demo only until 30 trades): price wicks past a clear swing high/low, then a candle closes back inside. Stop just past the sweep wick, target the opposite swing.',
   'No trade: closes on the line, doji, triangle tip, unsure which setup, target under 1.5R, or I want my loss back.',
   'One entry per idea. No second position within 5 minutes.',
-  'Every order has a stop loss, and the loss at the stop is under the max per trade.',
+  'Every order has a stop loss. The loss at the stop stays under the max per trade; if the spread forces more, it is logged as a broken rule.',
   'Wait the cooldown after every closed trade, win or loss.',
   'Hit the target or the loss limit: log out, lock the app, do something physical.',
   'Stick to one or two instruments. No switching mid-session.',

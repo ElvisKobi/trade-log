@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Screen, Field, Picker } from '../components/ui.jsx';
 import { useStore } from '../data/store.jsx';
-import { EMOTIONS_AFTER, MISTAKES } from '../data/defaults.js';
+import { EMOTIONS_AFTER, MISTAKES, EXIT_TYPES } from '../data/defaults.js';
 import { fmtTime, toMin, money } from '../lib/rules.js';
 
 export default function CloseTrade({ now, go, toast }) {
@@ -12,24 +12,51 @@ export default function CloseTrade({ now, go, toast }) {
   const [selId, setSel] = useState(open[0]?.id);
   const sel = open.find(t => t.id === selId) || open[0];
   const pastFlat = now.getHours() * 60 + now.getMinutes() >= toMin(settings.flatBy);
-  const [f, setF] = useState({ exit: '', pnl: '', emotionAfter: '', mistake: '', notes: '' });
+  const blank = { exitType: '', exit: '', pnl: '', emotionAfter: '', mistake: '', notes: '' };
+  const [f, setF] = useState(blank);
   const set = k => e => setF(p => ({ ...p, [k]: e?.target ? e.target.value : e }));
 
   useEffect(() => { if (pastFlat && !f.mistake) setF(p => ({ ...p, mistake: 'Held past 9 PM' })); }, [pastFlat]);
   // Pre-pick "Outside window" for a trade opened outside the window (you can change it)
   useEffect(() => { if (sel && sel.inWindow === false) setF(p => (p.mistake ? p : { ...p, mistake: 'Outside window' })); }, [sel?.id]);
+  // Switching to another open trade clears the result filled in for the last one
+  useEffect(() => { setF(p => ({ ...p, exitType: '', exit: '', pnl: '' })); }, [sel?.id]);
+  // Same for a trade saved with risk over the max
+  useEffect(() => { if (sel && sel.riskOk === false) setF(p => (p.mistake ? p : { ...p, mistake: 'Risk over limit' })); }, [sel?.id]);
 
-  const ready = sel && f.pnl !== '' && !isNaN(Number(f.pnl)) && f.emotionAfter && f.mistake;
+  // Picking how it ended fills in the exit price and an estimated P/L from
+  // the plan: stop hit = minus the risk; target hit = risk x planned R.
+  // Both stay editable, because spread and slippage change the real number.
+  function pickExit(type) {
+    setF(p => {
+      const next = { ...p, exitType: type };
+      const risk = Number(sel?.riskAtSl) || 0;
+      if (type === 'Hit stop loss') {
+        next.exit = sel?.sl ?? '';
+        next.pnl = risk ? String(-risk) : '';
+      } else if (type === 'Hit take profit') {
+        next.exit = sel?.tp ?? '';
+        next.pnl = risk && sel?.plannedR ? (risk * sel.plannedR).toFixed(2) : '';
+      } else if (p.exitType && p.exitType !== 'Closed it myself') {
+        next.exit = ''; next.pnl = ''; // clear the estimate we filled in
+      }
+      return next;
+    });
+  }
+  const estimated = f.exitType === 'Hit stop loss' || f.exitType === 'Hit take profit';
+  const manualWin = f.exitType === 'Closed it myself' && Number(f.pnl) > 0;
+
+  const ready = sel && f.exitType && f.pnl !== '' && !isNaN(Number(f.pnl)) && f.emotionAfter && f.mistake;
 
   function save() {
     if (!ready) return;
     saveTrade({
       ...sel, status: 'closed', closedAt: now.toISOString(),
-      exit: f.exit === '' ? '' : Number(f.exit), pnl: Number(f.pnl),
+      exitType: f.exitType, exit: f.exit === '' ? '' : Number(f.exit), pnl: Number(f.pnl),
       emotionAfter: f.emotionAfter, mistake: f.mistake, notes: f.notes,
       allRules: sel.allRules && f.mistake === 'None (clean trade)',
     });
-    setF({ exit: '', pnl: '', emotionAfter: '', mistake: '', notes: '' });
+    setF(blank);
     toast(`Closed. ${settings.cooldownMin}-minute cooldown started.`);
     go('today');
   }
@@ -69,6 +96,13 @@ export default function CloseTrade({ now, go, toast }) {
             </button>
           );
         })}
+      </div>
+
+      <div>
+        <span className="label">How did it close?</span>
+        <Picker options={EXIT_TYPES} value={f.exitType} onChange={pickExit} cols={3} />
+        {estimated && <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Filled in from your plan. Check the real P/L in MT5: spread and slippage change it.</div>}
+        {manualWin && <div className="muted" style={{ fontSize: 12, marginTop: 6, color: 'var(--warn)' }}>You closed a winner before your target. Was it planned, or fear?</div>}
       </div>
 
       <div className="grid2">

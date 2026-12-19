@@ -37,7 +37,8 @@ export function entryChecks({ now, form, settings, trades }) {
   const inWindow = nowMin >= toMin(settings.windowStart) && nowMin <= toMin(settings.lastEntry);
   const slSet = form.sl !== '' && !isNaN(Number(form.sl));
   const risk = Number(form.riskAtSl);
-  const riskOk = form.riskAtSl !== '' && risk > 0 && risk <= settings.maxLossPerTrade;
+  const riskSet = form.riskAtSl !== '' && risk > 0;
+  const riskOk = riskSet && risk <= settings.maxLossPerTrade;
   const cd = cooldownLeft({ now, settings, trades });
   const cooldownOk = cd <= 0;
   const day = dayStats({ trades, settings, date: todayStr(now) });
@@ -55,7 +56,11 @@ export function entryChecks({ now, form, settings, trades }) {
     { key: 'cooldown', label: cooldownOk ? `${settings.cooldownMin}-min cooldown done` : `Cooldown: ${fmtCountdown(cd)} left`, ok: cooldownOk, auto: true },
     { key: 'single', label: hasOpen ? 'A trade is already open' : 'No other trade open', ok: !hasOpen, auto: true },
     { key: 'sl', label: 'Stop loss set', ok: slSet, auto: true },
-    { key: 'risk', label: `Risk at stop ≤ ${money(settings.maxLossPerTrade)}`, ok: riskOk, auto: true },
+    // Risk must be filled in (hard). Over the max is "soft": a wide-spread
+    // broker can force a bigger stop, so Save stays open but the trade is
+    // logged as a broken rule ("Risk over limit"), like outside-window trades.
+    { key: 'riskSet', label: 'Risk at stop filled in', ok: riskSet, auto: true },
+    { key: 'risk', label: !riskSet || riskOk ? `Risk at stop ≤ ${money(settings.maxLossPerTrade)}` : `Risk ${money(risk)} is over ${money(settings.maxLossPerTrade)}: logged as a broken rule`, ok: riskOk, auto: true, soft: riskSet },
     { key: 'tp', label: rr.r == null ? `Take profit set (at least ${minR}R)` : !rr.sideOk ? 'Stop is on the wrong side for this direction' : tpOk ? `Take profit set: ${rr.r.toFixed(1)}R` : `Take profit only ${rr.r.toFixed(1)}R (need ${minR}R)`, ok: tpOk && rr.sideOk, auto: true },
     { key: 'candle', label: 'Candle closed at the line', ok: !!form.candleClose, auto: false },
     { key: 'setup', label: 'Instrument, setup and emotion picked', ok: !!form.index && !!form.setup && !!form.emotionBefore, auto: true },
@@ -121,10 +126,11 @@ export function summary({ trades, settings }) {
     followedCount: followed.length,
     phase: Math.min(closed.length, settings.phaseTrades),
     equity,
-    bySetup: group('setup', ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Fakeout reversal', 'Breakout']),
+    bySetup: group('setup', ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Fakeout reversal', 'Liquidity sweep', 'Breakout']),
     byInstrument: group('index'),
     byEmotion: group('emotionBefore'),
     byMistake: group('mistake'),
+    byExit: group('exitType', ['Hit take profit', 'Hit stop loss', 'Closed it myself']),
     byWindow: (() => {
       const g = { in: { name: 'Inside window', trades: 0, wins: 0, pnl: 0 }, out: { name: 'Outside window', trades: 0, wins: 0, pnl: 0 } };
       for (const t of closed) { const k = t.inWindow === false ? g.out : g.in; k.trades++; k.pnl += t.pnl; if (t.pnl > 0) k.wins++; }
@@ -142,11 +148,11 @@ export function summary({ trades, settings }) {
 export function tradesCsv(trades, settings) {
   const head = ['Date', 'Time', 'Index', 'Setup', 'Buy/Sell', 'P/L ($)', 'All rules followed?', 'Size', 'Entry',
     'Stop loss', 'Take profit', 'Exit', 'Risk at SL ($)', 'In window?', 'Cooldown done?', 'Candle close confirmed?',
-    'SL set?', 'Risk within limit?', 'Emotion before entry', 'Emotion after exit', 'Mistake (if any)', 'Notes', 'Account'];
+    'SL set?', 'Risk within limit?', 'Emotion before entry', 'Emotion after exit', 'Mistake (if any)', 'Notes', 'Account', 'How closed'];
   const yn = b => (b ? 'Yes' : 'No');
   const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rows = trades.map(t => [t.date, fmtTime(t.time), t.index, t.setup, t.side, t.status === 'closed' ? t.pnl : '',
     yn(t.allRules), t.size, t.entry, t.sl, t.tp, t.exit ?? '', t.riskAtSl, yn(t.inWindow), t.cooldownOk ? 'TRUE' : 'FALSE', t.candleClose ? 'TRUE' : 'FALSE',
-    yn(t.slSet), yn(t.riskOk), t.emotionBefore, t.emotionAfter ?? '', t.mistake ?? '', t.notes ?? '', t.demo ? 'Demo' : 'Real']);
+    yn(t.slSet), yn(t.riskOk), t.emotionBefore, t.emotionAfter ?? '', t.mistake ?? '', t.notes ?? '', t.demo ? 'Demo' : 'Real', t.exitType ?? '']);
   return [head, ...rows].map(r => r.map(esc).join(',')).join('\n');
 }

@@ -3,7 +3,7 @@
 // everywhere.
 
 import { motion, animate, useMotionValue, useTransform } from 'framer-motion';
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 export function Screen({ eyebrow, title, right, children }) {
   return (
@@ -107,5 +107,21 @@ export function Toast({ text }) {
         padding: '13px 16px', fontWeight: 600, fontSize: 14, textAlign: 'center' }}>
       {text}
     </motion.div>
+  );
+}
+
+// A number box you can fully clear and retype. While you type, it keeps
+// your exact text (so "" or "2." are fine) and only saves a valid number.
+// If you leave it empty or invalid, it goes back to the last saved value.
+export function NumberInput({ value, onCommit, placeholder, ariaLabel }) {
+  const [draft, setDraft] = useState(value == null ? '' : String(value));
+  const [editing, setEditing] = useState(false);
+  useEffect(() => { if (!editing) setDraft(value == null ? '' : String(value)); }, [value, editing]);
+  const valid = v => v.trim() !== '' && !isNaN(Number(v));
+  return (
+    <input className="input num" inputMode="decimal" aria-label={ariaLabel} placeholder={placeholder} value={draft}
+      onFocus={e => { setEditing(true); e.target.select(); }}
+      onChange={e => { const v = e.target.value; setDraft(v); if (valid(v)) onCommit(Number(v)); }}
+      onBlur={() => { setEditing(false); if (!valid(draft)) setDraft(value == null ? '' : String(value)); }} />
   );
 }
