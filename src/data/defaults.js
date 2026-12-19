@@ -30,7 +30,7 @@ export const DEFAULT_SETTINGS = {
 
 
 
-export const SETUPS = ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Fakeout reversal', 'Liquidity sweep'];
+export const SETUPS = ['Bounce', 'Breakout (close)', 'Breakout (retest)', 'Fakeout reversal', 'Liquidity sweep/grap', 'BOS'];
 export const ACCOUNTS = ['Real', 'Demo'];
 export const SIDES = ['Buy', 'Sell'];
 
