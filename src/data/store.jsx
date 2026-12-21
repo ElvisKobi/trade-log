@@ -6,7 +6,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useReducer } from 'react';
 import { DEFAULT_SETTINGS } from './defaults.js';
-import { supabase, pullAll, pushRow, deleteRow } from './supabase.js';
+import { supabase, pullAll, pushRow, deleteRow, removeTradeScreenshots } from './supabase.js';
 
 const KEY = 'tradelog.v1';
 
@@ -95,7 +95,8 @@ export function StoreProvider({ children }) {
     },
     deleteTrade(id) {
       dispatch({ type: 'deleteTrade', id });
-      deleteRow('trades', id);
+      // files first, then the trade (the cascade then clears the screenshot rows)
+      removeTradeScreenshots(id).finally(() => deleteRow('trades', id));
     },
     saveSession(session) {
       dispatch({ type: 'upsertSession', session });

@@ -2,9 +2,10 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Screen, Field, Picker, SuggestChips } from '../components/ui.jsx';
+import Screenshots from '../components/Screenshots.jsx';
 import { useStore } from '../data/store.jsx';
 import { EMOTIONS_AFTER, MISTAKES, EXIT_TYPES } from '../data/defaults.js';
-import { fmtTime, toMin, money, pastValues, matching } from '../lib/rules.js';
+import { fmtTime, toMin, money, pastValues, matching, rMultiple } from '../lib/rules.js';
 
 export default function CloseTrade({ now, go, toast }) {
   const { trades, settings, saveTrade, deleteTrade } = useStore();
@@ -14,7 +15,7 @@ export default function CloseTrade({ now, go, toast }) {
   const pastFlat = now.getHours() * 60 + now.getMinutes() >= toMin(settings.flatBy);
   // Notes you've written before, for suggestions while you type
   const pastNotes = pastValues(trades, 'notes', { limit: 200 });
-  const blank = { exitType: '', exit: '', pnl: '', emotionAfter: '', mistake: '', notes: '' };
+  const blank = { revengeCleared: false, exitType: '', exit: '', pnl: '', emotionAfter: '', mistake: '', notes: '' };
   const [f, setF] = useState(blank);
   const set = k => e => setF(p => ({ ...p, [k]: e?.target ? e.target.value : e }));
 
@@ -22,7 +23,7 @@ export default function CloseTrade({ now, go, toast }) {
   // Pre-pick "Outside window" for a trade opened outside the window (you can change it)
   useEffect(() => { if (sel && sel.inWindow === false) setF(p => (p.mistake ? p : { ...p, mistake: 'Outside window' })); }, [sel?.id]);
   // Switching to another open trade clears the result filled in for the last one
-  useEffect(() => { setF(p => ({ ...p, exitType: '', exit: '', pnl: '' })); }, [sel?.id]);
+  useEffect(() => { setF(p => ({ ...p, exitType: '', exit: '', pnl: '', revengeCleared: false })); }, [sel?.id]);
   // Same for a trade saved with risk over the max
   useEffect(() => { if (sel && sel.riskOk === false) setF(p => (p.mistake ? p : { ...p, mistake: 'Risk over limit' })); }, [sel?.id]);
 
@@ -48,16 +49,21 @@ export default function CloseTrade({ now, go, toast }) {
   const estimated = f.exitType === 'Hit stop loss' || f.exitType === 'Hit take profit';
   const manualWin = f.exitType === 'Closed it myself' && Number(f.pnl) > 0;
 
+  const flagged = Array.isArray(sel?.autoTags) && sel.autoTags.includes('Revenge trade');
   const ready = sel && f.exitType && f.pnl !== '' && !isNaN(Number(f.pnl)) && f.emotionAfter && f.mistake;
 
   function save() {
     if (!ready) return;
-    saveTrade({
+    const closed = {
       ...sel, status: 'closed', closedAt: now.toISOString(),
       exitType: f.exitType, exit: f.exit === '' ? '' : Number(f.exit), pnl: Number(f.pnl),
       emotionAfter: f.emotionAfter, mistake: f.mistake, notes: f.notes,
       allRules: sel.allRules && f.mistake === 'None (clean trade)',
-    });
+      // your answer sits NEXT TO the app's flag; autoTags is never changed
+      revengeCleared: flagged ? f.revengeCleared : undefined,
+    };
+    closed.rMultiple = rMultiple(closed);
+    saveTrade(closed);
     setF(blank);
     toast(`Closed. ${settings.cooldownMin}-minute cooldown started.`);
     go('today');
@@ -100,6 +106,15 @@ export default function CloseTrade({ now, go, toast }) {
         })}
       </div>
 
+      {sel && flagged && (
+        <div className="card stack" style={{ gap: 6, borderColor: 'var(--warn)' }}>
+          <div style={{ fontSize: 13, lineHeight: 1.45 }}><strong style={{ color: 'var(--warn)' }}>The app flagged this as a revenge trade:</strong> it was entered soon after a losing trade.</div>
+          <Picker options={['Keep the flag', 'Not revenge: clear it']} value={f.revengeCleared ? 'Not revenge: clear it' : 'Keep the flag'}
+            onChange={v => setF(p => ({ ...p, revengeCleared: v !== 'Keep the flag' }))} cols={2} />
+          <div className="muted" style={{ fontSize: 11 }}>Either way the app's original flag stays on record, so Summary can show "flagged vs cleared".</div>
+        </div>
+      )}
+
       <div>
         <span className="label">How did it close?</span>
         <Picker options={EXIT_TYPES} value={f.exitType} onChange={pickExit} cols={3} />
@@ -127,6 +142,8 @@ export default function CloseTrade({ now, go, toast }) {
         <textarea className="input" rows={3} value={f.notes} onChange={set('notes')} placeholder="What did I see? Did I follow the plan?" />
         <SuggestChips suggestions={matching(pastNotes, f.notes)} onPick={v => setF(p => ({ ...p, notes: v }))} />
       </Field>
+
+      {sel && <Screenshots trade={sel} />}
 
       <button className="primary" disabled={!ready} onClick={save}>Save and close trade</button>
       <button className="ghost" style={{ color: 'var(--loss)' }}

@@ -105,17 +105,53 @@ export function summary({ trades, settings }) {
   closed.forEach((t, i) => { bal += t.pnl; equity.push({ name: `#${i + 1}`, balance: +bal.toFixed(2) }); });
 
   const group = (key, order) => {
-    const m = new Map((order || []).map(k => [k, { name: k, trades: 0, wins: 0, pnl: 0 }]));
+    const m = new Map((order || []).map(k => [k, { name: k, trades: 0, wins: 0, pnl: 0, rSum: 0, rN: 0 }]));
     for (const t of closed) {
       const k = t[key] || '—';
-      if (!m.has(k)) m.set(k, { name: k, trades: 0, wins: 0, pnl: 0 });
+      if (!m.has(k)) m.set(k, { name: k, trades: 0, wins: 0, pnl: 0, rSum: 0, rN: 0 });
       const g = m.get(k); g.trades++; g.pnl += t.pnl; if (t.pnl > 0) g.wins++;
+      const r = rMultiple(t); if (r != null) { g.rSum += r; g.rN++; }
     }
-    return [...m.values()].filter(g => g.trades > 0).map(g => ({ ...g, pnl: +g.pnl.toFixed(2), winRate: g.wins / g.trades }));
+    return [...m.values()].filter(g => g.trades > 0).map(g => ({ ...g, pnl: +g.pnl.toFixed(2), winRate: g.wins / g.trades, avgR: g.rN ? +(g.rSum / g.rN).toFixed(2) : null }));
   };
 
   const daily = new Map();
   for (const t of closed) daily.set(t.date, (daily.get(t.date) || 0) + t.pnl);
+
+  // R multiples: overall average and how they spread out
+  const rs = closed.map(rMultiple).filter(r => r != null);
+  const buckets = [
+    { name: '≤ -1R', test: r => r <= -1 }, { name: '-1 to 0', test: r => r > -1 && r < 0 },
+    { name: '0 to 1', test: r => r >= 0 && r < 1 }, { name: '1 to 2', test: r => r >= 1 && r < 2 },
+    { name: '2 to 3', test: r => r >= 2 && r < 3 }, { name: '3R +', test: r => r >= 3 },
+  ];
+  const rDist = buckets.map(b => ({ name: b.name, trades: rs.filter(b.test).length, positive: !b.name.startsWith('≤') && !b.name.startsWith('-') }));
+
+  // Time of day (Central): trades, win rate, P/L and average R per entry hour
+  const hours = new Map();
+  for (const t of closed) {
+    const h = chicagoHour(t.openedAt); if (h == null) continue;
+    if (!hours.has(h)) hours.set(h, { hour: h, name: hourLabel(h), trades: 0, wins: 0, pnl: 0, rSum: 0, rN: 0 });
+    const g = hours.get(h); g.trades++; g.pnl += t.pnl; if (t.pnl > 0) g.wins++;
+    const r = rMultiple(t); if (r != null) { g.rSum += r; g.rN++; }
+  }
+  const byHour = [...hours.values()].sort((a, b) => a.hour - b.hour)
+    .map(g => ({ ...g, pnl: +g.pnl.toFixed(2), winRate: g.wins / g.trades, avgR: g.rN ? +(g.rSum / g.rN).toFixed(2) : null }));
+
+  // Cost of each mistake: P/L and R summed per tag (a trade can carry two:
+  // the one you picked and the app's revenge flag)
+  const cost = new Map();
+  for (const t of closed) for (const tag of mistakeTags(t)) {
+    if (!cost.has(tag)) cost.set(tag, { name: tag, trades: 0, pnl: 0, rSum: 0 });
+    const g = cost.get(tag); g.trades++; g.pnl += t.pnl; const r = rMultiple(t); if (r != null) g.rSum += r;
+  }
+  const mistakeCost = [...cost.values()].map(g => ({ ...g, pnl: +g.pnl.toFixed(2), rSum: +g.rSum.toFixed(1) })).sort((a, b) => a.pnl - b.pnl);
+  const flagged = closed.filter(t => Array.isArray(t.autoTags) && t.autoTags.includes('Revenge trade'));
+  const revenge = {
+    flagged: flagged.length,
+    cleared: flagged.filter(t => t.revengeCleared).length,
+    keptPnl: +flagged.filter(t => !t.revengeCleared).reduce((a, t) => a + t.pnl, 0).toFixed(2),
+  };
 
   return {
     count: closed.length,
@@ -149,6 +185,13 @@ export function summary({ trades, settings }) {
       { name: 'Broke a rule', value: closed.length - followed.length },
     ],
     daily: [...daily.entries()].sort().map(([d, p]) => ({ name: d.slice(5), pnl: +p.toFixed(2) })),
+    avgR: rs.length ? +(rs.reduce((a, r) => a + r, 0) / rs.length).toFixed(2) : null,
+    totalR: +rs.reduce((a, r) => a + r, 0).toFixed(1),
+    rCount: rs.length,
+    rDist,
+    byHour,
+    mistakeCost,
+    revenge,
   };
 }
 
@@ -163,6 +206,54 @@ export function tradesCsv(trades, settings) {
     yn(t.allRules), t.size, t.entry, t.sl, t.tp, t.exit ?? '', t.riskAtSl, yn(t.inWindow), t.cooldownOk ? 'TRUE' : 'FALSE', t.candleClose ? 'TRUE' : 'FALSE',
     yn(t.slSet), yn(t.riskOk), t.emotionBefore, t.emotionAfter ?? '', t.mistake ?? '', t.notes ?? '', t.demo ? 'Demo' : 'Real', t.exitType ?? '', t.setupChecklistDone == null ? '' : yn(t.setupChecklistDone)]);
   return [head, ...rows].map(r => r.map(esc).join(',')).join('\n');
+}
+
+
+// ---------- R multiple, time of day, mistakes (Dec 20 update) ----------
+
+// R = how many "risks" a trade made or lost. 1R = entry to the ORIGINAL stop
+// (the stop when you entered; moving it later never changes 1R, and a stop at
+// break-even would make 1R zero). R = (entry to exit) / (entry to original stop).
+// Falls back to P/L / risk when there's no exit price.
+export function rMultiple(t) {
+  if (!t || t.status !== 'closed') return null;
+  const entry = Number(t.entry), exit = Number(t.exit), stop = Number(t.originalSl ?? t.sl);
+  if (t.exit !== '' && t.exit != null && [entry, exit, stop].every(Number.isFinite) && entry !== stop) {
+    const dir = t.side === 'Sell' ? -1 : 1;
+    return +((dir * (exit - entry)) / Math.abs(entry - stop)).toFixed(2);
+  }
+  if (Number(t.riskAtSl) > 0 && Number.isFinite(Number(t.pnl))) return +(t.pnl / t.riskAtSl).toFixed(2);
+  return null;
+}
+
+// Hour of day (0-23) in Central time. Times are saved in UTC (openedAt) and
+// only converted for display, so daylight saving or a new broker's server
+// clock never mixes up the stats.
+const chicagoFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hourCycle: 'h23' });
+export function chicagoHour(iso) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (isNaN(d)) return null;
+  return Number(chicagoFmt.format(d)) % 24;
+}
+export const hourLabel = h => `${((h + 11) % 12) + 1} ${h < 12 ? 'AM' : 'PM'}`;
+
+// Revenge trade: an entry within `minutes` of closing a losing trade on the
+// same account. The app sets this flag itself and never overwrites it.
+export function revengeFlag(trades, now, isDemo, minutes = 15) {
+  const cutoff = now.getTime() - minutes * 60000;
+  return trades.some(t => t.status === 'closed' && t.pnl < 0 && !!t.demo === !!isDemo
+    && t.closedAt && new Date(t.closedAt).getTime() >= cutoff && new Date(t.closedAt).getTime() <= now.getTime());
+}
+
+// All mistake tags that count for a trade: the one you picked, plus the
+// app's revenge flag unless you cleared it.
+export function mistakeTags(t) {
+  const tags = [];
+  if (t.mistake && t.mistake !== 'None (clean trade)') tags.push(t.mistake);
+  const flagged = Array.isArray(t.autoTags) && t.autoTags.includes('Revenge trade');
+  if (flagged && !t.revengeCleared && !tags.includes('Revenge trade')) tags.push('Revenge trade');
+  return tags;
 }
 
 // ---------- suggestions ----------

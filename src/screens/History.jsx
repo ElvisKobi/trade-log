@@ -6,7 +6,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useStore } from '../data/store.jsx';
 import { Screen, Picker } from '../components/ui.jsx';
 import { SETUPS } from '../data/defaults.js';
-import { fmtTime, money } from '../lib/rules.js';
+import { fmtTime, money, rMultiple, mistakeTags, chicagoHour, hourLabel } from '../lib/rules.js';
+import Screenshots from '../components/Screenshots.jsx';
 
 const ACCOUNT_FILTER = ['All', 'Real', 'Demo'];
 const RESULT_FILTER = ['All', 'Wins', 'Losses', 'Open'];
@@ -104,13 +105,17 @@ export default function History({ go }) {
 // The full review card for one trade
 function Review({ t, go }) {
   const plannedR = t.plannedR != null ? `${t.plannedR}R` : '—';
-  // Result in R: P/L divided by the risk at the original stop
-  const resultR = t.status === 'closed' && Number(t.riskAtSl) > 0 ? `${(t.pnl / t.riskAtSl).toFixed(1)}R` : '—';
+  // Result in R, measured from the original stop
+  const r = rMultiple(t);
+  const resultR = r == null ? '—' : `${r > 0 ? '+' : ''}${r.toFixed(1)}R`;
+  const flagged = Array.isArray(t.autoTags) && t.autoTags.includes('Revenge trade');
+  const hour = chicagoHour(t.openedAt);
   return (
     <div className="card stack" style={{ gap: 10, marginTop: 6, fontSize: 13 }}>
       <Section title="Plan">
         <Line k="Instrument" v={`${t.index} · ${t.size} lots`} />
-        <Line k="Entry / stop / target" v={`${t.entry} / ${t.sl} / ${t.tp === '' ? '—' : t.tp}`} />
+        {hour != null && <Line k="Entry hour (Central)" v={hourLabel(hour)} />}
+        <Line k="Entry / original stop / target" v={`${t.entry} / ${t.originalSl ?? t.sl} / ${t.tp === '' ? '—' : t.tp}`} />
         <Line k="Risk at stop" v={t.riskAtSl ? money(t.riskAtSl) : '—'} />
         <Line k="Planned reward" v={plannedR} />
       </Section>
@@ -120,6 +125,7 @@ function Review({ t, go }) {
         {t.inWindow === false && <Line k="Window" v="Outside window" bad />}
         {t.riskOk === false && <Line k="Risk" v="Over the max" bad />}
         {t.cooldownOk === false && <Line k="Cooldown" v="Entered during cooldown" bad />}
+        {flagged && <Line k="App's revenge flag" v={t.revengeCleared ? 'Flagged, you cleared it' : 'Flagged, kept'} bad={!t.revengeCleared} />}
       </Section>
 
       {Array.isArray(t.setupChecklist) && t.setupChecklist.length > 0 && (
@@ -144,11 +150,13 @@ function Review({ t, go }) {
           <Line k="Exit price" v={t.exit === '' || t.exit == null ? '—' : t.exit} />
           <Line k="P/L" v={money(t.pnl, true)} good={t.pnl > 0} bad={t.pnl < 0} />
           <Line k="Result in R" v={resultR} />
-          <Line k="Mistake" v={t.mistake || '—'} />
+          <Line k="Mistakes counted" v={mistakeTags(t).join(', ') || 'None'} bad={mistakeTags(t).length > 0} />
         </Section>
       ) : (
         <button className="primary" onClick={() => go('close')}>Close this trade</button>
       )}
+
+      <Screenshots trade={t} />
 
       {t.notes && (
         <Section title="Notes">

@@ -61,7 +61,7 @@ export const EMOTIONS_AFTER = [
 ];
 export const MISTAKES = [
   'None (clean trade)', 'Revenge trade', 'FOMO entry', 'Chased after a win', 'Sized up',
-  'No stop loss', 'Moved or removed stop', 'Entered before candle close', 'Closed early (fear)', 'Outside window', 'Risk over limit', 'Held past 9 PM',
+  'No stop loss', 'Moved or removed stop', 'Moved take profit', 'Entered before candle close', 'Closed early (fear)', 'Outside window', 'Risk over limit', 'Held past 9 PM',
 ];
 export const MOODS = ['Great', 'Good', 'Okay', 'Low', 'Bad'];
 export const STRESS = ['Low', 'Medium', 'High'];

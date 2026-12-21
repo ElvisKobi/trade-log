@@ -5,7 +5,7 @@ import { Screen, Field, Picker, Check, SuggestInput } from '../components/ui.jsx
 import { IconLock, IconUnlock, IconGear } from '../components/icons.jsx';
 import { useStore, newId } from '../data/store.jsx';
 import { SETUPS, SIDES, EMOTIONS_BEFORE, ACCOUNTS, DEFAULT_SETUP_CHECKS } from '../data/defaults.js';
-import { entryChecks, todayStr, timeStr, fmtTime, money, pastValues } from '../lib/rules.js';
+import { entryChecks, todayStr, timeStr, fmtTime, money, pastValues, revengeFlag } from '../lib/rules.js';
 
 export default function LogEntry({ now, go, toast }) {
   const { trades, settings, saveTrade } = useStore();
@@ -45,6 +45,8 @@ export default function LogEntry({ now, go, toast }) {
   // the real account's daily limits or cooldown, and the other way round.
   const isDemo = f.account === 'Demo';
   const sameAcct = useMemo(() => trades.filter(t => !!t.demo === isDemo), [trades, isDemo]);
+  // The app's own revenge check: an entry soon after a losing trade
+  const revenge = revengeFlag(sameAcct, now, isDemo, settings.cooldownMin || 15);
   const gate = useMemo(() => entryChecks({ now, form: { ...f, index: instrumentName }, settings, trades: sameAcct }), [now, f, settings, sameAcct]);
   const left = gate.checks.filter(c => !c.ok && !c.soft).length;
   const outside = gate.canSave && !gate.inWindow;
@@ -58,7 +60,8 @@ export default function LogEntry({ now, go, toast }) {
     saveTrade({
       id: newId(), status: 'open', date: todayStr(now), time: timeStr(now), openedAt: now.toISOString(),
       index: instrumentName, setup: f.setup, side: f.side, size: Number(f.size) || f.size,
-      entry: Number(f.entry) || f.entry, sl: Number(f.sl), tp: f.tp === '' ? '' : Number(f.tp),
+      entry: Number(f.entry) || f.entry, sl: Number(f.sl), originalSl: Number(f.sl), tp: f.tp === '' ? '' : Number(f.tp),
+      autoTags: revenge ? ['Revenge trade'] : [],
       demo: isDemo, riskAtSl: Number(f.riskAtSl), plannedR: gate.rr.r != null ? +gate.rr.r.toFixed(2) : null, emotionBefore: f.emotionBefore, candleClose: f.candleClose,
       inWindow: gate.inWindow, slSet: gate.slSet, riskOk: gate.riskOk, cooldownOk: gate.cooldownOk,
       allRules: gate.allOk,
@@ -78,6 +81,12 @@ export default function LogEntry({ now, go, toast }) {
         <span className="label">Account</span>
         <Picker options={ACCOUNTS} value={f.account} onChange={set('account')} />
       </div>
+
+      {revenge && (
+        <div className="card" style={{ borderColor: 'var(--warn)', fontSize: 13, lineHeight: 1.45 }}>
+          <strong style={{ color: 'var(--warn)' }}>Revenge check:</strong> you closed a losing trade in the last {settings.cooldownMin || 15} minutes. If you save, the app tags this trade "Revenge trade". You can clear the tag when you close it.
+        </div>
+      )}
 
       <div className="grid2">
         <Field label="Index">

@@ -141,6 +141,39 @@ export default function Summary({ go }) {
         </div>
       )}
 
+      {s.rCount > 0 && (
+        <ChartCard title="R multiples" sub={`Average ${s.avgR > 0 ? '+' : ''}${s.avgR}R per trade · total ${s.totalR > 0 ? '+' : ''}${s.totalR}R over ${s.rCount} trades. 1R = what you risked at the original stop.`} h={150}>
+          <ResponsiveContainer>
+            <BarChart data={s.rDist} margin={{ top: 6, right: 6, left: -26, bottom: 0 }}>
+              <CartesianGrid stroke="var(--border)" vertical={false} />
+              <XAxis dataKey="name" tickLine={false} axisLine={false} interval={0} fontSize={11} />
+              <YAxis tickLine={false} axisLine={false} width={40} allowDecimals={false} />
+              <Tooltip {...tip} formatter={v => [`${v} trades`, 'Trades']} />
+              <RBar dataKey="trades" radius={4} maxBarSize={34} animationDuration={800}>
+                {s.rDist.map(d => <Cell key={d.name} fill={d.positive ? 'var(--profit)' : 'var(--loss)'} />)}
+              </RBar>
+            </BarChart>
+          </ResponsiveContainer>
+        </ChartCard>
+      )}
+
+      {s.byHour.length > 0 && (
+        <ChartCard title="Time of day (Central)" sub="P/L by the hour you entered. Tap a bar for trades and win rate." h={160}>
+          <ResponsiveContainer>
+            <BarChart data={s.byHour} margin={{ top: 6, right: 6, left: -18, bottom: 0 }}>
+              <CartesianGrid stroke="var(--border)" vertical={false} />
+              <XAxis dataKey="name" tickLine={false} axisLine={false} fontSize={11} />
+              <YAxis tickLine={false} axisLine={false} width={48} tickFormatter={v => `$${v}`} />
+              <Tooltip {...tip} formatter={(v, _n, p) => [`${money(v, true)} · ${p.payload.trades} trades · ${pct(p.payload.winRate)} win${p.payload.avgR != null ? ` · ${p.payload.avgR}R avg` : ''}`, p.payload.name]} />
+              <ReferenceLine y={0} stroke="var(--muted)" />
+              <RBar dataKey="pnl" radius={4} maxBarSize={28} animationDuration={800}>
+                {s.byHour.map(d => <Cell key={d.name} fill={d.pnl >= 0 ? 'var(--profit)' : 'var(--loss)'} />)}
+              </RBar>
+            </BarChart>
+          </ResponsiveContainer>
+        </ChartCard>
+      )}
+
       {s.byExit.length > 0 && (
         <div className="card stack" style={{ gap: 8 }}>
           <div style={{ fontWeight: 600, fontSize: 14 }}>How trades ended</div>
@@ -160,7 +193,7 @@ export default function Summary({ go }) {
         {s.bySetup.map((g, i) => (
           <div key={g.name} className="row" style={{ fontSize: 13 }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span className="dot" style={{ width: 10, height: 10, background: pal[i] }} />{g.name}</span>
-            <span className="muted num">{g.trades} trade{g.trades === 1 ? '' : 's'} · {pct(g.winRate)} win</span>
+            <span className="muted num">{g.trades} trade{g.trades === 1 ? '' : 's'} · {pct(g.winRate)} win{g.avgR != null ? ` · ${g.avgR > 0 ? '+' : ''}${g.avgR}R avg` : ''}</span>
             <span className={`num ${g.pnl >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600 }}>{money(g.pnl, true)}</span>
           </div>
         ))}
@@ -222,14 +255,21 @@ export default function Summary({ go }) {
       </ChartCard>
 
       <div className="card stack" style={{ gap: 8 }}>
-        <div style={{ fontWeight: 600, fontSize: 14 }}>Mistakes</div>
-        {s.byMistake.map(g => (
+        <div style={{ fontWeight: 600, fontSize: 14 }}>What each mistake cost</div>
+        <div className="muted" style={{ fontSize: 12 }}>P/L and R of every trade carrying that mistake. Includes the app's revenge flag unless you cleared it.</div>
+        {s.mistakeCost.length === 0 && <div className="muted" style={{ fontSize: 13 }}>No mistakes logged yet.</div>}
+        {s.mistakeCost.map(g => (
           <div key={g.name} className="row" style={{ fontSize: 13 }}>
             <span>{g.name}</span>
-            <span className="muted num" style={{ marginLeft: 'auto' }}>{g.trades}×</span>
+            <span className="muted num" style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}>{g.trades}× · {g.rSum > 0 ? '+' : ''}{g.rSum}R</span>
             <span className={`num ${g.pnl >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600, minWidth: 70, textAlign: 'right' }}>{money(g.pnl, true)}</span>
           </div>
         ))}
+        {s.revenge.flagged > 0 && (
+          <div className="muted" style={{ fontSize: 12, borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+            Revenge check: the app flagged <strong>{s.revenge.flagged}</strong>, you cleared <strong>{s.revenge.cleared}</strong>. The flagged ones you kept made <span className={s.revenge.keptPnl >= 0 ? 'profit' : 'loss'}>{money(s.revenge.keptPnl, true)}</span>.
+          </div>
+        )}
       </div>
     </Screen>
   );

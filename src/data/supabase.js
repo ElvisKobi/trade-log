@@ -41,3 +41,62 @@ export async function deleteRow(table, id) {
   const { error } = await supabase.from(table).delete().eq('id', id);
   if (error) console.warn(`Supabase delete from ${table} failed`, error);
 }
+
+// ---------- chart screenshots ----------
+// Images live in Supabase Storage (bucket "screenshots"), not in the
+// database: big files would bloat it. A separate "screenshots" table maps
+// each image to its trade (one trade -> many images) and keeps the file path.
+const BUCKET = 'screenshots';
+export const screenshotsEnabled = () => !!supabase;
+
+// Shrink a photo before upload: longest side 1600px, JPEG. A phone photo of a
+// chart drops from several MB to a few hundred KB and stays readable.
+async function shrink(file, max = 1600) {
+  const img = await new Promise((res, rej) => {
+    const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file);
+  });
+  const scale = Math.min(1, max / Math.max(img.width, img.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+  URL.revokeObjectURL(img.src);
+  return await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.82));
+}
+
+// kind: 'entry' | 'exit' | 'other'. The trade row must exist first (the
+// screenshots table points at it), so it's saved again before the insert.
+export async function addScreenshot(trade, kind, file) {
+  if (!supabase) throw new Error('Screenshots need cloud backup (Supabase).');
+  await pushRow('trades', trade.id, trade);
+  const blob = await shrink(file);
+  const path = `${trade.id}/${Date.now()}-${kind}.jpg`;
+  const up = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' });
+  if (up.error) throw up.error;
+  const row = await supabase.from('screenshots').insert({ trade_id: trade.id, kind, path });
+  if (row.error) { await supabase.storage.from(BUCKET).remove([path]); throw row.error; }
+}
+
+// The trade's screenshots, each with a temporary link (valid 1 hour) to show it.
+export async function listScreenshots(tradeId) {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('screenshots').select('id, kind, path, created_at').eq('trade_id', tradeId).order('created_at');
+  if (error || !data?.length) return [];
+  const signed = await supabase.storage.from(BUCKET).createSignedUrls(data.map(r => r.path), 3600);
+  return data.map((r, i) => ({ ...r, url: signed.data?.[i]?.signedUrl || null }));
+}
+
+export async function removeScreenshot(shot) {
+  if (!supabase) return;
+  await supabase.storage.from(BUCKET).remove([shot.path]);
+  await supabase.from('screenshots').delete().eq('id', shot.id);
+}
+
+// Before deleting a trade: grab its image paths and remove the FILES.
+// Storage and the database don't talk to each other, so the cascade only
+// clears the screenshot rows; once those rows are gone, nothing would point
+// at the files and they'd sit in Storage forever.
+export async function removeTradeScreenshots(tradeId) {
+  if (!supabase) return;
+  const { data } = await supabase.from('screenshots').select('path').eq('trade_id', tradeId);
+  if (data?.length) await supabase.storage.from(BUCKET).remove(data.map(r => r.path));
+}
