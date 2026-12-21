@@ -61,6 +61,7 @@ export default function Summary({ go }) {
   return (
     <Screen eyebrow={`${acct} · ${s.count} closed trade${s.count === 1 ? "" : "s"}`} title="Summary" right={gear}>
       {filter}
+      <button className="ghost" onClick={() => go('history')}>Review each trade in History →</button>
       <div className="grid2">
         <div className="card stat">
           <span className="k">Balance</span>

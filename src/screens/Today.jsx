@@ -73,7 +73,10 @@ export default function Today({ now, go }) {
         <Bar pct={(all.phase / settings.phaseTrades) * 100} color="var(--accent2)" />
       </div>
 
-      <span className="section-title">Today's trades</span>
+      <div className="row">
+        <span className="section-title">Today's trades</span>
+        <button className="icon-btn" style={{ width: 'auto', padding: '0 8px', fontSize: 13, color: 'var(--accent)' }} onClick={() => go('history')}>All trades →</button>
+      </div>
       {day.list.length === 0 && <div className="card empty">No trades yet today.</div>}
       {day.list.map((t, i) => (
         <motion.div key={t.id} className="card trade" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.05 }}>

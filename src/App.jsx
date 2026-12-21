@@ -12,8 +12,9 @@ import Today from './screens/Today.jsx';
 import Summary from './screens/Summary.jsx';
 import Mindset from './screens/Mindset.jsx';
 import Settings from './screens/Settings.jsx';
+import History from './screens/History.jsx';
 
-const SCREENS = { log: LogEntry, close: CloseTrade, today: Today, summary: Summary, mindset: Mindset, settings: Settings };
+const SCREENS = { log: LogEntry, close: CloseTrade, today: Today, summary: Summary, mindset: Mindset, settings: Settings, history: History };
 
 export default function App() {
   const { trades, settings } = useStore();

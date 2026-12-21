@@ -1,0 +1,176 @@
+// History: every trade, newest first. Filter by account, setup and result,
+// then tap a trade to open its full review card (plan, checklist, feelings,
+// how it closed, notes). Read-only: closed trades are never edited here.
+import { useMemo, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useStore } from '../data/store.jsx';
+import { Screen, Picker } from '../components/ui.jsx';
+import { SETUPS } from '../data/defaults.js';
+import { fmtTime, money } from '../lib/rules.js';
+
+const ACCOUNT_FILTER = ['All', 'Real', 'Demo'];
+const RESULT_FILTER = ['All', 'Wins', 'Losses', 'Open'];
+
+export default function History({ go }) {
+  const { trades } = useStore();
+  const [acct, setAcct] = useState('All');
+  const [result, setResult] = useState('All');
+  const [setup, setSetup] = useState('All setups');
+  const [openId, setOpenId] = useState(null);
+
+  // Setups to filter by: your setup list plus any older names found in trades
+  const setupOptions = useMemo(() => {
+    const names = new Set(SETUPS);
+    trades.forEach(t => t.setup && names.add(t.setup));
+    return ['All setups', ...names];
+  }, [trades]);
+
+  const list = useMemo(() => trades
+    .filter(t => acct === 'All' || !!t.demo === (acct === 'Demo'))
+    .filter(t => setup === 'All setups' || t.setup === setup)
+    .filter(t => result === 'All'
+      || (result === 'Open' && t.status === 'open')
+      || (result === 'Wins' && t.status === 'closed' && t.pnl > 0)
+      || (result === 'Losses' && t.status === 'closed' && t.pnl <= 0))
+    .sort((a, b) => (b.openedAt || '').localeCompare(a.openedAt || '')),
+  [trades, acct, setup, result]);
+
+  // Group by date so the list reads like a diary
+  const groups = useMemo(() => {
+    const g = [];
+    for (const t of list) {
+      const last = g[g.length - 1];
+      if (last && last.date === t.date) last.items.push(t); else g.push({ date: t.date, items: [t] });
+    }
+    return g;
+  }, [list]);
+
+  const closed = list.filter(t => t.status === 'closed');
+  const pnl = closed.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
+  const wins = closed.filter(t => t.pnl > 0).length;
+
+  return (
+    <Screen eyebrow={`${list.length} trade${list.length === 1 ? '' : 's'}`} title="History">
+      <Picker options={ACCOUNT_FILTER} value={acct} onChange={setAcct} />
+      <Picker options={RESULT_FILTER} value={result} onChange={setResult} />
+      <select className="input" aria-label="Filter by setup" value={setup} onChange={e => setSetup(e.target.value)}>
+        {setupOptions.map(s => <option key={s} value={s}>{s}</option>)}
+      </select>
+
+      {closed.length > 0 && (
+        <div className="card row" style={{ fontSize: 13 }}>
+          <span className="muted">{closed.length} closed · {Math.round((wins / closed.length) * 100)}% win</span>
+          <span className={`num ${pnl >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600 }}>{money(pnl, true)}</span>
+        </div>
+      )}
+
+      {list.length === 0 && <div className="card empty">No trades match these filters.</div>}
+
+      {groups.map(g => (
+        <div key={g.date} className="stack" style={{ gap: 8 }}>
+          <span className="section-title">{fmtDate(g.date)}</span>
+          {g.items.map(t => (
+            <div key={t.id}>
+              <button type="button" className="card trade" style={{ width: '100%', textAlign: 'left' }}
+                aria-expanded={openId === t.id} onClick={() => setOpenId(openId === t.id ? null : t.id)}>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>
+                    {t.demo ? 'DEMO · ' : ''}{fmtTime(t.time)} · {t.setup} · {t.side}
+                  </div>
+                  <div className="muted" style={{ fontSize: 12, marginTop: 3 }}>
+                    {t.index}{t.exitType ? ` · ${t.exitType}` : ''}{t.status === 'closed' ? ` · ${t.mistake === 'None (clean trade)' ? 'clean' : t.mistake}` : ''}
+                  </div>
+                </div>
+                <span className={`num ${t.pnl > 0 ? 'profit' : t.pnl < 0 ? 'loss' : 'muted'}`} style={{ fontWeight: 600 }}>
+                  {t.status === 'open' ? 'Open' : money(t.pnl, true)}
+                </span>
+              </button>
+              <AnimatePresence initial={false}>
+                {openId === t.id && (
+                  <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+                    style={{ overflow: 'hidden' }}>
+                    <Review t={t} go={go} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          ))}
+        </div>
+      ))}
+    </Screen>
+  );
+}
+
+// The full review card for one trade
+function Review({ t, go }) {
+  const plannedR = t.plannedR != null ? `${t.plannedR}R` : '—';
+  // Result in R: P/L divided by the risk at the original stop
+  const resultR = t.status === 'closed' && Number(t.riskAtSl) > 0 ? `${(t.pnl / t.riskAtSl).toFixed(1)}R` : '—';
+  return (
+    <div className="card stack" style={{ gap: 10, marginTop: 6, fontSize: 13 }}>
+      <Section title="Plan">
+        <Line k="Instrument" v={`${t.index} · ${t.size} lots`} />
+        <Line k="Entry / stop / target" v={`${t.entry} / ${t.sl} / ${t.tp === '' ? '—' : t.tp}`} />
+        <Line k="Risk at stop" v={t.riskAtSl ? money(t.riskAtSl) : '—'} />
+        <Line k="Planned reward" v={plannedR} />
+      </Section>
+
+      <Section title="Rules">
+        <Line k="All rules followed" v={yes(t.allRules)} />
+        {t.inWindow === false && <Line k="Window" v="Outside window" bad />}
+        {t.riskOk === false && <Line k="Risk" v="Over the max" bad />}
+        {t.cooldownOk === false && <Line k="Cooldown" v="Entered during cooldown" bad />}
+      </Section>
+
+      {Array.isArray(t.setupChecklist) && t.setupChecklist.length > 0 && (
+        <Section title={`${t.setup} checklist`}>
+          {t.setupChecklist.map(c => (
+            <div key={c.item} className="row" style={{ justifyContent: 'flex-start', gap: 8 }}>
+              <span className={c.ticked ? 'profit' : 'loss'} aria-label={c.ticked ? 'ticked' : 'not ticked'}>{c.ticked ? '✓' : '✗'}</span>
+              <span>{c.item}</span>
+            </div>
+          ))}
+        </Section>
+      )}
+
+      <Section title="Feelings">
+        <Line k="Before" v={t.emotionBefore || '—'} />
+        <Line k="After" v={t.emotionAfter || '—'} />
+      </Section>
+
+      {t.status === 'closed' ? (
+        <Section title="Result">
+          <Line k="How it closed" v={t.exitType || 'Not recorded'} />
+          <Line k="Exit price" v={t.exit === '' || t.exit == null ? '—' : t.exit} />
+          <Line k="P/L" v={money(t.pnl, true)} good={t.pnl > 0} bad={t.pnl < 0} />
+          <Line k="Result in R" v={resultR} />
+          <Line k="Mistake" v={t.mistake || '—'} />
+        </Section>
+      ) : (
+        <button className="primary" onClick={() => go('close')}>Close this trade</button>
+      )}
+
+      {t.notes && (
+        <Section title="Notes">
+          <div style={{ lineHeight: 1.5 }}>{t.notes}</div>
+        </Section>
+      )}
+    </div>
+  );
+}
+
+const Section = ({ title, children }) => (
+  <div className="stack" style={{ gap: 4 }}>
+    <div className="muted" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6 }}>{title}</div>
+    {children}
+  </div>
+);
+const Line = ({ k, v, good, bad }) => (
+  <div className="row"><span className="muted">{k}</span><span className={`num ${good ? 'profit' : bad ? 'loss' : ''}`}>{v}</span></div>
+);
+const yes = b => (b === true ? 'Yes' : b === false ? 'No' : '—');
+function fmtDate(d) {
+  if (!d) return 'No date';
+  const dt = new Date(d + 'T12:00:00');
+  return dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+}
