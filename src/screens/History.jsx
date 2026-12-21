@@ -6,14 +6,14 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useStore } from '../data/store.jsx';
 import { Screen, Picker } from '../components/ui.jsx';
 import { SETUPS } from '../data/defaults.js';
-import { fmtTime, money, rMultiple, mistakeTags, chicagoHour, hourLabel } from '../lib/rules.js';
+import { fmtTime, money, rMultiple, mistakeTags, chicagoHour, hourLabel, excursionR, exitTypeFromMt5 } from '../lib/rules.js';
 import Screenshots from '../components/Screenshots.jsx';
 
 const ACCOUNT_FILTER = ['All', 'Real', 'Demo'];
 const RESULT_FILTER = ['All', 'Wins', 'Losses', 'Open'];
 
 export default function History({ go }) {
-  const { trades } = useStore();
+  const { trades, mt5 } = useStore();
   const [acct, setAcct] = useState('All');
   const [result, setResult] = useState('All');
   const [setup, setSetup] = useState('All setups');
@@ -46,6 +46,12 @@ export default function History({ go }) {
     return g;
   }, [list]);
 
+  // MT5 trades (from TradeSync) that no journal trade is linked to
+  const linkedIds = new Set(trades.filter(t => t.mt5).map(t => String(t.mt5.positionId)));
+  const mt5Only = (mt5 || []).filter(p => !linkedIds.has(String(p.position_id)))
+    .filter(p => acct === 'All' || !!p.is_demo === (acct === 'Demo'));
+  const [showMt5, setShowMt5] = useState(false);
+
   const closed = list.filter(t => t.status === 'closed');
   const pnl = closed.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
   const wins = closed.filter(t => t.pnl > 0).length;
@@ -62,6 +68,23 @@ export default function History({ go }) {
         <div className="card row" style={{ fontSize: 13 }}>
           <span className="muted">{closed.length} closed · {Math.round((wins / closed.length) * 100)}% win</span>
           <span className={`num ${pnl >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600 }}>{money(pnl, true)}</span>
+        </div>
+      )}
+
+      {mt5Only.length > 0 && (
+        <div className="card stack" style={{ gap: 6 }}>
+          <button type="button" className="row" style={{ background: 'none', border: 0, padding: 0, color: 'inherit', fontSize: 13 }}
+            aria-expanded={showMt5} onClick={() => setShowMt5(v => !v)}>
+            <span><strong>{mt5Only.length} MT5 trade{mt5Only.length === 1 ? '' : 's'}</strong> not in your journal</span>
+            <span className="muted">{showMt5 ? 'Hide' : 'Show'}</span>
+          </button>
+          {showMt5 && mt5Only.map(p => (
+            <div key={p.position_id} className="row" style={{ fontSize: 12, borderTop: '1px solid var(--border)', paddingTop: 6 }}>
+              <span>{p.is_demo ? 'DEMO · ' : ''}{new Date(p.open_time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {p.symbol} · {p.side} · {exitTypeFromMt5(p.close_reason)}</span>
+              <span className={`num ${p.net >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600 }}>{money(Number(p.net), true)}</span>
+            </div>
+          ))}
+          {showMt5 && <div className="muted" style={{ fontSize: 11 }}>These came from MT5 with no matching journal entry (no plan, checklist or feelings).</div>}
         </div>
       )}
 
@@ -110,6 +133,7 @@ function Review({ t, go }) {
   const resultR = r == null ? '—' : `${r > 0 ? '+' : ''}${r.toFixed(1)}R`;
   const flagged = Array.isArray(t.autoTags) && t.autoTags.includes('Revenge trade');
   const hour = chicagoHour(t.openedAt);
+  const x = excursionR(t);
   return (
     <div className="card stack" style={{ gap: 10, marginTop: 6, fontSize: 13 }}>
       <Section title="Plan">
@@ -150,6 +174,9 @@ function Review({ t, go }) {
           <Line k="Exit price" v={t.exit === '' || t.exit == null ? '—' : t.exit} />
           <Line k="P/L" v={money(t.pnl, true)} good={t.pnl > 0} bad={t.pnl < 0} />
           <Line k="Result in R" v={resultR} />
+          {x && <Line k="Best it got (MFE)" v={`${x.mfe > 0 ? '+' : ''}${x.mfe.toFixed(1)}R`} good={x.mfe > 0} />}
+          {x && <Line k="Worst it got (MAE)" v={`${x.mae.toFixed(1)}R`} bad={x.mae < 0} />}
+          {t.mt5 && <Line k="Source" v={`MT5 #${t.mt5.positionId}`} />}
           <Line k="Mistakes counted" v={mistakeTags(t).join(', ') || 'None'} bad={mistakeTags(t).length > 0} />
         </Section>
       ) : (

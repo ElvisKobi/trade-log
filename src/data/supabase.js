@@ -100,3 +100,12 @@ export async function removeTradeScreenshots(tradeId) {
   const { data } = await supabase.from('screenshots').select('path').eq('trade_id', tradeId);
   if (data?.length) await supabase.storage.from(BUCKET).remove(data.map(r => r.path));
 }
+
+// ---------- MT5 auto-import ----------
+// Closed positions sent by the TradeSync robot in MT5 (newest first).
+export async function pullMt5() {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('mt5_positions').select('*').order('close_time', { ascending: false }).limit(500);
+  if (error) { console.warn('Supabase MT5 pull failed', error); return []; }
+  return data || [];
+}

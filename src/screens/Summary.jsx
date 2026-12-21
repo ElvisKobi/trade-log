@@ -157,6 +157,25 @@ export default function Summary({ go }) {
         </ChartCard>
       )}
 
+      {s.excursion && (
+        <div className="card stack" style={{ gap: 8 }}>
+          <div style={{ fontWeight: 600, fontSize: 14 }}>How far trades moved (MFE / MAE)</div>
+          <div className="muted" style={{ fontSize: 12 }}>From MT5, {s.excursion.count} trade{s.excursion.count === 1 ? '' : 's'}. MFE = best price for you while open, MAE = worst against you, in R.</div>
+          {s.excursion.winners > 0 && <>
+            <div className="row" style={{ fontSize: 13 }}><span>Winners ran at best</span><span className="num profit">{s.excursion.winMfe > 0 ? '+' : ''}{s.excursion.winMfe}R</span></div>
+            <div className="row" style={{ fontSize: 13 }}><span>…and were closed at</span><span className="num">{s.excursion.winResult > 0 ? '+' : ''}{s.excursion.winResult}R</span></div>
+            <div className="row" style={{ fontSize: 13 }}><span>Winners dipped to (closest to stop)</span><span className="num loss">{s.excursion.winMae}R</span></div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              {s.excursion.ranPastTarget} of {s.excursion.winners} winners ran at least 1R past where you closed: money left on the table.
+              {s.excursion.winMae > -0.5 ? ' Winners rarely came near the stop: it may be wider than it needs to be.' : ''}
+            </div>
+          </>}
+          {s.excursion.loserMfe != null && (
+            <div className="row" style={{ fontSize: 13 }}><span>Losers went your way first, by</span><span className="num">{s.excursion.loserMfe > 0 ? '+' : ''}{s.excursion.loserMfe}R</span></div>
+          )}
+        </div>
+      )}
+
       {s.byHour.length > 0 && (
         <ChartCard title="Time of day (Central)" sub="P/L by the hour you entered. Tap a bar for trades and win rate." h={160}>
           <ResponsiveContainer>

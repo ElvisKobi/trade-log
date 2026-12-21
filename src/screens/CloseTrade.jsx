@@ -5,10 +5,10 @@ import { Screen, Field, Picker, SuggestChips } from '../components/ui.jsx';
 import Screenshots from '../components/Screenshots.jsx';
 import { useStore } from '../data/store.jsx';
 import { EMOTIONS_AFTER, MISTAKES, EXIT_TYPES } from '../data/defaults.js';
-import { fmtTime, toMin, money, pastValues, matching, rMultiple } from '../lib/rules.js';
+import { fmtTime, toMin, money, pastValues, matching, rMultiple, matchMt5, exitTypeFromMt5 } from '../lib/rules.js';
 
 export default function CloseTrade({ now, go, toast }) {
-  const { trades, settings, saveTrade, deleteTrade } = useStore();
+  const { trades, settings, saveTrade, deleteTrade, mt5, refreshMt5 } = useStore();
   const open = trades.filter(t => t.status === 'open');
   const [selId, setSel] = useState(open[0]?.id);
   const sel = open.find(t => t.id === selId) || open[0];
@@ -50,6 +50,16 @@ export default function CloseTrade({ now, go, toast }) {
   const manualWin = f.exitType === 'Closed it myself' && Number(f.pnl) > 0;
 
   const flagged = Array.isArray(sel?.autoTags) && sel.autoTags.includes('Revenge trade');
+  // The MT5 position for this trade, if TradeSync has sent it
+  useEffect(() => { refreshMt5(); }, [sel?.id]);
+  const mt5Match = sel ? matchMt5(sel, mt5, trades) : null;
+  const [linked, setLinked] = useState(null);   // the position you chose to use
+  useEffect(() => { setLinked(null); }, [sel?.id]);
+  function applyMt5() {
+    const p = mt5Match;
+    setLinked(p);
+    setF(f0 => ({ ...f0, exitType: exitTypeFromMt5(p.close_reason), exit: p.close_price ?? '', pnl: String(p.net ?? '') }));
+  }
   const ready = sel && f.exitType && f.pnl !== '' && !isNaN(Number(f.pnl)) && f.emotionAfter && f.mistake;
 
   function save() {
@@ -61,6 +71,13 @@ export default function CloseTrade({ now, go, toast }) {
       allRules: sel.allRules && f.mistake === 'None (clean trade)',
       // your answer sits NEXT TO the app's flag; autoTags is never changed
       revengeCleared: flagged ? f.revengeCleared : undefined,
+      // the MT5 record this close came from: real prices, times, MFE/MAE
+      mt5: linked ? {
+        positionId: linked.position_id, openTime: linked.open_time, closeTime: linked.close_time,
+        openPrice: linked.open_price, closePrice: linked.close_price, volume: linked.volume,
+        originalSl: linked.original_sl, finalSl: linked.final_sl, net: linked.net, closeReason: linked.close_reason,
+        mfePrice: linked.mfe_price, maePrice: linked.mae_price,
+      } : sel.mt5,
     };
     closed.rMultiple = rMultiple(closed);
     saveTrade(closed);
@@ -105,6 +122,18 @@ export default function CloseTrade({ now, go, toast }) {
           );
         })}
       </div>
+
+      {sel && mt5Match && (
+        <div className="card stack" style={{ gap: 8, borderColor: linked ? 'var(--profit)' : 'var(--accent)' }}>
+          <div style={{ fontSize: 13, fontWeight: 600 }}>{linked ? 'Using the MT5 numbers' : 'MT5 trade found'}</div>
+          <div className="muted" style={{ fontSize: 12, lineHeight: 1.5 }}>
+            {mt5Match.symbol} {mt5Match.side} {mt5Match.volume} lots · in {mt5Match.open_price} → out {mt5Match.close_price}
+            {' · '}{exitTypeFromMt5(mt5Match.close_reason)} · <span className={mt5Match.net >= 0 ? 'profit' : 'loss'}>{money(Number(mt5Match.net), true)}</span>
+          </div>
+          {!linked && <button className="primary" onClick={applyMt5}>Use these numbers</button>}
+          {linked && <div className="muted" style={{ fontSize: 11 }}>Exit, P/L and how it closed are filled in from MT5. Add your feelings and notes, then close.</div>}
+        </div>
+      )}
 
       {sel && flagged && (
         <div className="card stack" style={{ gap: 6, borderColor: 'var(--warn)' }}>

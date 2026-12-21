@@ -4,9 +4,9 @@
 //    Supabase, and on start the app pulls what Supabase has. That way a
 //    new phone or a cleared browser doesn't lose your journal.
 
-import { createContext, useContext, useEffect, useMemo, useReducer } from 'react';
+import { createContext, useContext, useEffect, useMemo, useReducer, useState, useCallback } from 'react';
 import { DEFAULT_SETTINGS } from './defaults.js';
-import { supabase, pullAll, pushRow, deleteRow, removeTradeScreenshots } from './supabase.js';
+import { supabase, pullAll, pushRow, deleteRow, removeTradeScreenshots, pullMt5 } from './supabase.js';
 
 const KEY = 'tradelog.v1';
 
@@ -48,6 +48,12 @@ const StoreCtx = createContext(null);
 
 export function StoreProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, undefined, load);
+
+  // Closed MT5 positions sent by the TradeSync robot. Read from Supabase on
+  // start and whenever a screen asks (e.g. opening Close); kept in memory only.
+  const [mt5, setMt5] = useState([]);
+  const refreshMt5 = useCallback(() => pullMt5().then(setMt5), []);
+  useEffect(() => { refreshMt5(); }, [refreshMt5]);
 
   // Save to the phone on every change.
   useEffect(() => {
@@ -111,7 +117,7 @@ export function StoreProvider({ children }) {
     },
   }), [state.settings]);
 
-  return <StoreCtx.Provider value={{ ...state, ...api }}>{children}</StoreCtx.Provider>;
+  return <StoreCtx.Provider value={{ ...state, ...api, mt5, refreshMt5 }}>{children}</StoreCtx.Provider>;
 }
 
 export const useStore = () => useContext(StoreCtx);

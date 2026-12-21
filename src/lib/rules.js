@@ -192,6 +192,22 @@ export function summary({ trades, settings }) {
     byHour,
     mistakeCost,
     revenge,
+    excursion: (() => {
+      // Only trades whose MFE/MAE came in from MT5
+      const rows = closed.map(t => ({ t, x: excursionR(t), r: rMultiple(t) })).filter(o => o.x && o.r != null);
+      if (!rows.length) return null;
+      const avg = a => (a.length ? +(a.reduce((s, v) => s + v, 0) / a.length).toFixed(2) : null);
+      const winners = rows.filter(o => o.r > 0), losers = rows.filter(o => o.r <= 0);
+      return {
+        count: rows.length,
+        winMfe: avg(winners.map(o => o.x.mfe)),           // how far winners ran at best
+        winResult: avg(winners.map(o => o.r)),            // where winners were closed
+        winMae: avg(winners.map(o => o.x.mae)),           // how close winners came to the stop
+        loserMfe: avg(losers.map(o => o.x.mfe)),          // how far losers went your way first
+        ranPastTarget: winners.filter(o => o.x.mfe >= o.r + 1).length,
+        winners: winners.length,
+      };
+    })(),
   };
 }
 
@@ -254,6 +270,43 @@ export function mistakeTags(t) {
   const flagged = Array.isArray(t.autoTags) && t.autoTags.includes('Revenge trade');
   if (flagged && !t.revengeCleared && !tags.includes('Revenge trade')) tags.push('Revenge trade');
   return tags;
+}
+
+// ---------- MT5 matching and MFE / MAE ----------
+// Instrument names match MT5 symbol names, ignoring capitals, spaces and
+// punctuation ("Spredix 400 Index" = "SPREDIX400INDEX").
+export const normSymbol = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+// The MT5 position that belongs to a journal trade: same instrument and
+// direction, opened within `minutes` of when the trade was logged, and not
+// already linked to another trade. Closest in time wins.
+export function matchMt5(trade, positions, trades = [], minutes = 10) {
+  if (!trade || !positions?.length) return null;
+  const used = new Set(trades.filter(t => t.mt5 && t.id !== trade.id).map(t => String(t.mt5.positionId)));
+  const at = new Date(trade.openedAt).getTime();
+  let best = null, bestGap = Infinity;
+  for (const p of positions) {
+    if (used.has(String(p.position_id))) continue;
+    if (normSymbol(p.symbol) !== normSymbol(trade.index)) continue;
+    if (p.side !== trade.side) continue;
+    if (!!p.is_demo !== !!trade.demo) continue;
+    const gap = Math.abs(new Date(p.open_time).getTime() - at);
+    if (gap <= minutes * 60000 && gap < bestGap) { best = p; bestGap = gap; }
+  }
+  return best;
+}
+
+// How the MT5 close maps to the app's "How did it close?" choices
+export const exitTypeFromMt5 = reason => (reason === 'tp' ? 'Hit take profit' : reason === 'sl' || reason === 'stopout' ? 'Hit stop loss' : 'Closed it myself');
+
+// MFE / MAE in R, measured from the entry and the original stop.
+// MFE = best move for you (positive), MAE = worst move against you (negative).
+export function excursionR(t) {
+  const m = t?.mt5; if (!m || m.mfePrice == null || m.maePrice == null) return null;
+  const entry = Number(t.entry), stop = Number(t.originalSl ?? t.sl);
+  if (![entry, stop].every(Number.isFinite) || entry === stop) return null;
+  const dir = t.side === 'Sell' ? -1 : 1, risk = Math.abs(entry - stop);
+  return { mfe: +((dir * (m.mfePrice - entry)) / risk).toFixed(2), mae: +((dir * (m.maePrice - entry)) / risk).toFixed(2) };
 }
 
 // ---------- suggestions ----------
