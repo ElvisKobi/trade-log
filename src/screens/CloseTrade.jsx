@@ -5,14 +5,19 @@ import { Screen, Field, Picker, SuggestChips } from '../components/ui.jsx';
 import Screenshots from '../components/Screenshots.jsx';
 import { useStore } from '../data/store.jsx';
 import { EMOTIONS_AFTER, MISTAKES, EXIT_TYPES } from '../data/defaults.js';
-import { fmtTime, toMin, money, pastValues, matching, rMultiple, matchMt5, exitTypeFromMt5 } from '../lib/rules.js';
+import { fmtTime, toMin, money, pastValues, matching, rMultiple, matchMt5, exitTypeFromMt5, todayStr } from '../lib/rules.js';
+import { findAccount, accountIdOf, accountSettings } from '../lib/accounts.js';
 
 export default function CloseTrade({ now, go, toast }) {
-  const { trades, settings, saveTrade, deleteTrade, mt5, refreshMt5 } = useStore();
+  const { trades, settings: shared, saveTrade, deleteTrade, mt5, refreshMt5 } = useStore();
   const open = trades.filter(t => t.status === 'open');
   const [selId, setSel] = useState(open[0]?.id);
   const sel = open.find(t => t.id === selId) || open[0];
-  const pastFlat = now.getHours() * 60 + now.getMinutes() >= toMin(settings.flatBy);
+  // the selected trade's own account and limits
+  const account = sel ? findAccount(shared, accountIdOf(sel)) : null;
+  const settings = accountSettings(shared, account, todayStr(now));
+  const backtest = account?.type === 'backtest';
+  const pastFlat = !backtest && now.getHours() * 60 + now.getMinutes() >= toMin(settings.flatBy);
   // Notes you've written before, for suggestions while you type
   const pastNotes = pastValues(trades, 'notes', { limit: 200 });
   const blank = { revengeCleared: false, exitType: '', exit: '', pnl: '', emotionAfter: '', mistake: '', notes: '' };
@@ -52,7 +57,7 @@ export default function CloseTrade({ now, go, toast }) {
   const flagged = Array.isArray(sel?.autoTags) && sel.autoTags.includes('Revenge trade');
   // The MT5 position for this trade, if TradeSync has sent it
   useEffect(() => { refreshMt5(); }, [sel?.id]);
-  const mt5Match = sel ? matchMt5(sel, mt5, trades) : null;
+  const mt5Match = sel && !backtest ? matchMt5(sel, mt5, trades, 10, account) : null;
   const [linked, setLinked] = useState(null);   // the position you chose to use
   useEffect(() => { setLinked(null); }, [sel?.id]);
   function applyMt5() {
@@ -65,7 +70,8 @@ export default function CloseTrade({ now, go, toast }) {
   function save() {
     if (!ready) return;
     const closed = {
-      ...sel, status: 'closed', closedAt: now.toISOString(),
+      // a backtest trade has no real close time, so it keeps its chart time
+      ...sel, status: 'closed', closedAt: backtest ? sel.openedAt : now.toISOString(),
       exitType: f.exitType, exit: f.exit === '' ? '' : Number(f.exit), pnl: Number(f.pnl),
       emotionAfter: f.emotionAfter, mistake: f.mistake, notes: f.notes,
       allRules: sel.allRules && f.mistake === 'None (clean trade)',
@@ -82,7 +88,7 @@ export default function CloseTrade({ now, go, toast }) {
     closed.rMultiple = rMultiple(closed);
     saveTrade(closed);
     setF(blank);
-    toast(`Closed. ${settings.cooldownMin}-minute cooldown started.`);
+    toast(backtest ? 'Backtest trade closed.' : `Closed. ${settings.cooldownMin}-minute cooldown started.`);
     go('today');
   }
 
@@ -116,7 +122,7 @@ export default function CloseTrade({ now, go, toast }) {
                 <span style={{ fontSize: 12, color: on ? 'var(--accent)' : 'var(--muted)' }}>{on ? 'Selected' : 'Open'}</span>
               </div>
               <div className="muted num" style={{ fontSize: 12, marginTop: 4 }}>
-                {t.demo ? 'DEMO · ' : ''}{t.setup} · {fmtTime(t.time)} · in {t.entry} · SL {t.sl} · risk {money(t.riskAtSl)}
+                {(() => { const a = findAccount(shared, accountIdOf(t)); return a ? `${a.name} · ` : ''; })()}{t.setup} · {fmtTime(t.time)} · in {t.entry} · SL {t.sl} · risk {money(t.riskAtSl)}
               </div>
             </button>
           );

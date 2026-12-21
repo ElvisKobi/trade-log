@@ -6,8 +6,10 @@ import {
 import { useState } from 'react';
 import { Screen, CountUp, Picker } from '../components/ui.jsx';
 import { IconGear } from '../components/icons.jsx';
+import AccountSelect from '../components/AccountSelect.jsx';
+import { activeAccount, findAccount, openAccounts, accountSettings, tradesOf, positionsOf, TYPE_LABEL } from '../lib/accounts.js';
 import { useStore } from '../data/store.jsx';
-import { summary, money, mt5Summary } from '../lib/rules.js';
+import { summary, money, mt5Summary, todayStr } from '../lib/rules.js';
 import { getTheme } from '../theme/themes.js';
 
 const pct = v => (v == null ? '–' : `${Math.round(v * 100)}%`);
@@ -38,13 +40,22 @@ const tip = {
 };
 
 export default function Summary({ go }) {
-  const { trades: allTrades, settings, mt5 } = useStore();
-  // Real / Demo / All filter. Real is the default so demo tests never
-  // blur your real numbers.
-  const [acct, setAcct] = useState('Real');
-  const trades = acct === 'All' ? allTrades : allTrades.filter(t => !!t.demo === (acct === 'Demo'));
+  const { trades: allTrades, settings: shared, mt5 } = useStore();
+  // One account at a time (starts on the account you trade), or All accounts.
+  const [acct, setAcct] = useState(() => activeAccount(shared)?.id || 'all');
+  const account = acct === 'all' ? null : findAccount(shared, acct);
+  const included = acct === 'all' ? openAccounts(shared) : account ? [account] : [];
+  // balance starts from the account's own start, or all accounts' together
+  const settings = account ? accountSettings(shared, account, todayStr())
+    : { ...shared, startBalance: included.reduce((a, x) => a + (Number(x.limits?.startBalance) || 0), 0) };
+  const trades = acct === 'all' ? allTrades : tradesOf(allTrades, acct);
   const s = summary({ trades, settings });
-  const filter = <Picker options={['Real', 'Demo', 'All']} value={acct} onChange={setAcct} />;
+  const filter = <AccountSelect settings={shared} value={acct} onChange={setAcct} withAll />;
+  // All accounts: each account side by side
+  const compare = acct === 'all' ? (shared.accounts || []).map(a => {
+    const sum = summary({ trades: tradesOf(allTrades, a.id), settings: accountSettings(shared, a, todayStr()) });
+    return { a, sum };
+  }).filter(x => x.sum.count) : [];
   const pal = getTheme(settings.theme).chart;
 
   const gear = <button className="icon-btn" aria-label="Settings" onClick={() => go('settings')}><IconGear size={20} /></button>;
@@ -59,8 +70,20 @@ export default function Summary({ go }) {
   }
 
   return (
-    <Screen eyebrow={`${acct} · ${s.count} closed trade${s.count === 1 ? "" : "s"}`} title="Summary" right={gear}>
+    <Screen eyebrow={`${account ? account.name : 'All accounts'} · ${s.count} closed trade${s.count === 1 ? "" : "s"}`} title="Summary" right={gear}>
       {filter}
+      {compare.length > 1 && (
+        <div className="card stack" style={{ gap: 8 }}>
+          <div style={{ fontWeight: 600, fontSize: 14 }}>Accounts side by side</div>
+          <div className="row muted" style={{ fontSize: 12 }}><span>Account</span><span>Trades · win · avg R · P/L</span></div>
+          {compare.map(({ a, sum }) => (
+            <div key={a.id} className="row" style={{ fontSize: 13 }}>
+              <span>{a.name}{a.type !== 'real' ? ` (${TYPE_LABEL[a.type]})` : ''}</span>
+              <span className="num">{sum.count} · {pct(sum.winRate)} · {sum.avgR != null ? `${sum.avgR > 0 ? '+' : ''}${sum.avgR}R` : '–'} · <span className={sum.net >= 0 ? 'profit' : 'loss'}>{money(sum.net, true)}</span></span>
+            </div>
+          ))}
+        </div>
+      )}
       <button className="ghost" onClick={() => go('history')}>Review each trade in History →</button>
       <div className="grid2">
         <div className="card stat">
@@ -159,7 +182,7 @@ export default function Summary({ go }) {
 
       {(() => {
         // Every trade TradeSync imported from MT5, journaled or not, for the account picked above
-        const ps = (mt5 || []).filter(p => acct === 'All' || !!p.is_demo === (acct === 'Demo'));
+        const ps = acct === 'all' ? (mt5 || []) : positionsOf(mt5, account);
         const m = mt5Summary(ps);
         if (!m) return null;
         return (

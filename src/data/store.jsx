@@ -8,6 +8,7 @@ import { createContext, useContext, useEffect, useMemo, useReducer, useState, us
 import { DEFAULT_SETTINGS } from './defaults.js';
 import { supabase, pullAll, pushRow, deleteRow, removeTradeScreenshots, pullMt5, onCloudStatus } from './supabase.js';
 import { pickSettings, mergeByKey } from '../lib/sync.js';
+import { startingAccounts } from '../lib/accounts.js';
 
 const KEY = 'tradelog.v1';
 
@@ -68,9 +69,14 @@ export function StoreProvider({ children }) {
   // On start, merge with Supabase: for every trade, session and the
   // settings, the newer copy wins (lib/sync.js), and anything the phone
   // has newer or that Supabase is missing gets uploaded.
+  // True once the start-up merge with Supabase is done (or there is no
+  // cloud). Accounts are only set up after that, so a new device never
+  // makes fresh accounts over the ones already in the cloud.
+  const [synced, setSynced] = useState(!supabase);
   useEffect(() => {
     if (!supabase) return;
     pullAll().then(remote => {
+      setSynced(true);
       if (!remote) return;
       const local = load();
       const trades = mergeByKey(local.trades, remote.trades, t => t.id);
@@ -89,6 +95,17 @@ export function StoreProvider({ children }) {
       if (set.upload) pushRow('settings', 'me', merged.settings);
     });
   }, []);
+
+  // First start with accounts: make the starting accounts from the old
+  // settings (lib/accounts.js). Runs once; old trades map to them by id.
+  useEffect(() => {
+    if (!synced) return;
+    const init = startingAccounts(state.settings, state.trades);
+    if (!init) return;
+    const p = { ...init, updatedAt: new Date().toISOString() };
+    dispatch({ type: 'settings', patch: p });
+    pushRow('settings', 'me', { ...state.settings, ...p });
+  }, [synced, state.settings.accounts]);
 
   const api = useMemo(() => ({
     saveTrade(trade) {
@@ -111,6 +128,15 @@ export function StoreProvider({ children }) {
       const p = { ...patch, updatedAt: new Date().toISOString() };
       dispatch({ type: 'settings', patch: p });
       pushRow('settings', 'me', { ...state.settings, ...p });
+    },
+    // Replace one account (by id) or add it if new
+    saveAccount(account) {
+      const list = state.settings.accounts || [];
+      const accounts = list.some(a => a.id === account.id) ? list.map(a => (a.id === account.id ? account : a)) : [...list, account];
+      api.updateSettings({ accounts });
+    },
+    setActiveAccount(id) {
+      if (id !== state.settings.activeAccountId) api.updateSettings({ activeAccountId: id });
     },
     importAll(data) {
       dispatch({ type: 'replaceAll', state: { ...load(), ...data } });

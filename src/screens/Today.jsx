@@ -4,11 +4,17 @@ import { Screen, Bar, CountUp } from '../components/ui.jsx';
 import { IconGear } from '../components/icons.jsx';
 import { useStore } from '../data/store.jsx';
 import { dayStats, summary, todayStr, fmtTime, timeStr, money, toMin, cooldownLeft, fmtCountdown } from '../lib/rules.js';
+import AccountSelect from '../components/AccountSelect.jsx';
+import { activeAccount, accountSettings, tradesOf, personalStopStatus } from '../lib/accounts.js';
 
 export default function Today({ now, go }) {
-  const { trades: allTrades, settings } = useStore();
-  // Today's limits, cooldown and phase count use real-account trades only.
-  const trades = allTrades.filter(t => !t.demo);
+  const { trades: allTrades, settings: shared, setActiveAccount } = useStore();
+  // Today shows one account at a time (the switcher below): its own
+  // limits, cooldown and phase count.
+  const account = activeAccount(shared);
+  const settings = accountSettings(shared, account, todayStr(now));
+  const trades = account ? tradesOf(allTrades, account.id) : allTrades;
+  const personal = personalStopStatus({ trades: allTrades, settings: shared, date: todayStr(now) });
   const day = dayStats({ trades, settings, date: todayStr(now) });
   const all = summary({ trades, settings });
   const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -16,7 +22,8 @@ export default function Today({ now, go }) {
   const open = allTrades.filter(t => t.status === 'open').length;
 
   let banner;
-  if (day.stop) banner = { kind: 'stop', tag: 'STOP', title: day.stopReason, body: 'You are done for today. Log your mindset, close MT5, and go do something away from the screen.' };
+  if (personal.hit && account?.type === 'real') banner = { kind: 'stop', tag: 'PERSONAL STOP', title: `Down ${money(-personal.pnl)} today across your real accounts.`, body: 'Every real account is locked until tomorrow. Close MT5 and step away.' };
+  else if (day.stop) banner = { kind: 'stop', tag: 'STOP', title: day.stopReason, body: 'You are done for today. Log your mindset, close MT5, and go do something away from the screen.' };
   else if (nowMin >= toMin(settings.flatBy) && open) banner = { kind: 'stop', tag: 'CLOSE NOW', title: `It's past ${fmtTime(settings.flatBy)} and a trade is open.`, body: 'Close it in MT5, log it, and log out.' };
   else if (nowMin < toMin(settings.windowStart)) banner = { kind: 'warn', tag: 'OUTSIDE WINDOW', title: `Window opens at ${fmtTime(settings.windowStart)}.`, body: 'Alerts now are watch-only. A trade taken now is logged as a broken rule.' };
   else if (nowMin > toMin(settings.lastEntry)) banner = { kind: 'warn', tag: 'CLOSED', title: 'No new trades tonight.', body: open ? `Manage what's open and be flat by ${fmtTime(settings.flatBy)}.` : 'Log your mindset and log out. A trade now is logged as outside window.' };
@@ -29,6 +36,8 @@ export default function Today({ now, go }) {
   return (
     <Screen eyebrow={now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + fmtTime(timeStr(now))}
       title="Today" right={<button className="icon-btn" aria-label="Settings" onClick={() => go('settings')}><IconGear size={20} /></button>}>
+
+      <AccountSelect settings={shared} value={account?.id || ''} onChange={setActiveAccount} />
 
       <motion.div key={banner.tag} className={`banner ${banner.kind}`} initial={{ opacity: 0, scale: 0.97 }}
         animate={banner.kind === 'stop' ? { opacity: 1, scale: [1, 1.015, 1] } : { opacity: 1, scale: 1 }}
@@ -62,6 +71,10 @@ export default function Today({ now, go }) {
         <Bar pct={(lossUsed / settings.dailyLossLimit) * 100} color="var(--loss)" />
         <div className="row" style={{ fontSize: 13, marginTop: 4 }}><span className="muted">Profit target</span><span className="num">{money(Math.max(0, day.pnl))} / {money(settings.dailyProfitTarget)}</span></div>
         <Bar pct={(Math.max(0, day.pnl) / settings.dailyProfitTarget) * 100} />
+        {personal.on && (<>
+          <div className="row" style={{ fontSize: 13, marginTop: 4 }}><span className="muted">Personal stop (all real accounts)</span><span className="num">{money(Math.max(0, -personal.pnl))} / {money(personal.amount)}</span></div>
+          <Bar pct={(Math.max(0, -personal.pnl) / personal.amount) * 100} color="var(--loss)" />
+        </>)}
       </div>
 
       <div className="card stack" style={{ gap: 8 }}>

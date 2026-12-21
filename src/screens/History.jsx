@@ -6,15 +6,17 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useStore } from '../data/store.jsx';
 import { Screen, Picker } from '../components/ui.jsx';
 import { SETUPS } from '../data/defaults.js';
-import { fmtTime, money, rMultiple, mistakeTags, chicagoHour, hourLabel, excursionR, exitTypeFromMt5, mt5Stats } from '../lib/rules.js';
+import { fmtTime, money, rMultiple, mistakeTags, chicagoHour, hourLabel, excursionR, exitTypeFromMt5, mt5Stats, excursionPts, fmtPts } from '../lib/rules.js';
 import Screenshots from '../components/Screenshots.jsx';
+import AccountSelect from '../components/AccountSelect.jsx';
+import { findAccount, accountIdOf, accountForLogin } from '../lib/accounts.js';
 
-const ACCOUNT_FILTER = ['All', 'Real', 'Demo'];
 const RESULT_FILTER = ['All', 'Wins', 'Losses', 'Open'];
 
 export default function History({ go }) {
-  const { trades, mt5 } = useStore();
-  const [acct, setAcct] = useState('All');
+  const { trades, mt5, settings } = useStore();
+  const [acct, setAcct] = useState('all');   // an account id, or 'all'
+  const nameOf = t => findAccount(settings, accountIdOf(t))?.name || '';
   const [result, setResult] = useState('All');
   const [setup, setSetup] = useState('All setups');
   const [openId, setOpenId] = useState(null);
@@ -27,7 +29,7 @@ export default function History({ go }) {
   }, [trades]);
 
   const list = useMemo(() => trades
-    .filter(t => acct === 'All' || !!t.demo === (acct === 'Demo'))
+    .filter(t => acct === 'all' || accountIdOf(t) === acct)
     .filter(t => setup === 'All setups' || t.setup === setup)
     .filter(t => result === 'All'
       || (result === 'Open' && t.status === 'open')
@@ -49,7 +51,8 @@ export default function History({ go }) {
   // MT5 trades (from TradeSync) that no journal trade is linked to
   const linkedIds = new Set(trades.filter(t => t.mt5).map(t => String(t.mt5.positionId)));
   const mt5Only = (mt5 || []).filter(p => !linkedIds.has(String(p.position_id)))
-    .filter(p => acct === 'All' || !!p.is_demo === (acct === 'Demo'));
+    // an MT5 trade belongs to the account whose login it came from
+    .filter(p => acct === 'all' || accountForLogin(settings.accounts, p.account)?.id === acct);
   const [showMt5, setShowMt5] = useState(false);
   const [openMt5, setOpenMt5] = useState(null);
 
@@ -59,7 +62,7 @@ export default function History({ go }) {
 
   return (
     <Screen eyebrow={`${list.length} trade${list.length === 1 ? '' : 's'}`} title="History">
-      <Picker options={ACCOUNT_FILTER} value={acct} onChange={setAcct} />
+      <AccountSelect settings={settings} value={acct} onChange={setAcct} withAll />
       <Picker options={RESULT_FILTER} value={result} onChange={setResult} />
       <select className="input" aria-label="Filter by setup" value={setup} onChange={e => setSetup(e.target.value)}>
         {setupOptions.map(s => <option key={s} value={s}>{s}</option>)}
@@ -86,7 +89,7 @@ export default function History({ go }) {
               <div key={p.position_id} style={{ borderTop: '1px solid var(--border)', paddingTop: 6 }}>
                 <button type="button" className="row" aria-expanded={isOpen} onClick={() => setOpenMt5(isOpen ? null : p.position_id)}
                   style={{ background: 'none', border: 0, padding: 0, color: 'inherit', width: '100%', textAlign: 'left', fontSize: 12 }}>
-                  <span>{p.is_demo ? 'DEMO · ' : ''}{new Date(p.open_time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {p.symbol} · {p.side}</span>
+                  <span>{acct === 'all' && accountForLogin(settings.accounts, p.account) ? `${accountForLogin(settings.accounts, p.account).name} · ` : ''}{new Date(p.open_time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {p.symbol} · {p.side}</span>
                   <span className={`num ${p.net >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600 }}>{money(Number(p.net), true)}</span>
                 </button>
                 {isOpen && (
@@ -96,9 +99,18 @@ export default function History({ go }) {
                     <Line k="First stop / last stop" v={`${p.original_sl ?? '—'} / ${p.final_sl ?? '—'}`} />
                     <Line k="How it closed" v={exitTypeFromMt5(p.close_reason)} />
                     <Line k="Result in R" v={fmtR(st.r)} good={st.r > 0} bad={st.r < 0} />
-                    <Line k="Best it got (MFE)" v={fmtR(st.mfe)} />
-                    <Line k="Worst it got (MAE)" v={fmtR(st.mae)} />
-                    {st.r == null && <div className="muted" style={{ fontSize: 11 }}>No R: MT5 has no first stop for this trade (it closed before TradeSync recorded stops).</div>}
+                    {st.mfe != null ? <>
+                      <Line k="Best it got (MFE)" v={fmtR(st.mfe)} good={st.mfe > 0} />
+                      <Line k="Worst it got (MAE)" v={fmtR(st.mae)} bad={st.mae < 0} />
+                    </> : (() => {
+                      // no first stop: show the moves as price distance instead of R
+                      const px = excursionPts(p.side, p.open_price, p.mfe_price, p.mae_price);
+                      return px ? <>
+                        <Line k="Best it got (MFE)" v={fmtPts(px.mfe)} good={px.mfe > 0} />
+                        <Line k="Worst it got (MAE)" v={fmtPts(px.mae)} bad={px.mae < 0} />
+                      </> : null;
+                    })()}
+                    {st.r == null && <div className="muted" style={{ fontSize: 11 }}>No R: there's no first stop for this trade (it closed before TradeSync recorded stops), so the moves show in price points.</div>}
                   </div>
                 )}
               </div>
@@ -119,7 +131,7 @@ export default function History({ go }) {
                 aria-expanded={openId === t.id} onClick={() => setOpenId(openId === t.id ? null : t.id)}>
                 <div>
                   <div style={{ fontWeight: 600, fontSize: 14 }}>
-                    {t.demo ? 'DEMO · ' : ''}{fmtTime(t.time)} · {t.setup} · {t.side}
+                    {acct === 'all' && nameOf(t) ? `${nameOf(t)} · ` : ''}{fmtTime(t.time)} · {t.setup} · {t.side}
                   </div>
                   <div className="muted" style={{ fontSize: 12, marginTop: 3 }}>
                     {t.index}{t.exitType ? ` · ${t.exitType}` : ''}{t.status === 'closed' ? ` · ${t.mistake === 'None (clean trade)' ? 'clean' : t.mistake}` : ''}
@@ -154,6 +166,7 @@ function Review({ t, go }) {
   const flagged = Array.isArray(t.autoTags) && t.autoTags.includes('Revenge trade');
   const hour = chicagoHour(t.openedAt);
   const x = excursionR(t);
+  const xp = !x && t.mt5 ? excursionPts(t.side, t.mt5.openPrice ?? t.entry, t.mt5.mfePrice, t.mt5.maePrice) : null;
   return (
     <div className="card stack" style={{ gap: 10, marginTop: 6, fontSize: 13 }}>
       <Section title="Plan">
@@ -196,6 +209,8 @@ function Review({ t, go }) {
           <Line k="Result in R" v={resultR} />
           {x && <Line k="Best it got (MFE)" v={`${x.mfe > 0 ? '+' : ''}${x.mfe.toFixed(1)}R`} good={x.mfe > 0} />}
           {x && <Line k="Worst it got (MAE)" v={`${x.mae.toFixed(1)}R`} bad={x.mae < 0} />}
+          {xp && <Line k="Best it got (MFE)" v={fmtPts(xp.mfe)} good={xp.mfe > 0} />}
+          {xp && <Line k="Worst it got (MAE)" v={fmtPts(xp.mae)} bad={xp.mae < 0} />}
           {t.mt5 && <Line k="Source" v={`MT5 #${t.mt5.positionId}`} />}
           <Line k="Mistakes counted" v={mistakeTags(t).join(', ') || 'None'} bad={mistakeTags(t).length > 0} />
         </Section>

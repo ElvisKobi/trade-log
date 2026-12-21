@@ -4,12 +4,14 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Screen, Field, Picker, Check, SuggestInput } from '../components/ui.jsx';
 import { IconLock, IconUnlock, IconGear } from '../components/icons.jsx';
 import { useStore, newId } from '../data/store.jsx';
-import { SETUPS, SIDES, EMOTIONS_BEFORE, ACCOUNTS, DEFAULT_SETUP_CHECKS } from '../data/defaults.js';
+import { SETUPS, SIDES, EMOTIONS_BEFORE, DEFAULT_SETUP_CHECKS } from '../data/defaults.js';
+import AccountSelect from '../components/AccountSelect.jsx';
+import { activeAccount, findAccount, accountSettings, tradesOf, personalStopStatus } from '../lib/accounts.js';
 import { entryChecks, todayStr, timeStr, fmtTime, money, pastValues, revengeFlag } from '../lib/rules.js';
 
 export default function LogEntry({ now, go, toast }) {
-  const { trades, settings, saveTrade } = useStore();
-  const instruments = (settings.instruments || []).filter(i => i.name && i.name.trim());
+  const { trades, settings: shared, saveTrade, setActiveAccount } = useStore();
+  const instruments = (shared.instruments || []).filter(i => i.name && i.name.trim());
   const last = trades[trades.length - 1];
   // Size to pre-fill: the instrument's default from Settings, else the
   // size you last used on that instrument.
@@ -23,7 +25,7 @@ export default function LogEntry({ now, go, toast }) {
   const blank = () => ({
     index: firstIndex, other: '', size: sizeFor(firstIndex), setup: '', side: 'Buy',
     entry: '', sl: '', tp: '', riskAtSl: '', emotionBefore: '', candleClose: false,
-    account: last?.demo ? 'Demo' : 'Real', ticks: {},
+    accountId: activeAccount(shared)?.id || '', when: '', ticks: {},
   });
   const [f, setF] = useState(blank);
   const set = k => e => setF(p => ({ ...p, [k]: e?.target ? e.target.value : e }));
@@ -34,20 +36,26 @@ export default function LogEntry({ now, go, toast }) {
   };
   const instrumentName = f.index === '__other' ? f.other.trim() : f.index;
   // The picked setup's own checklist (from Settings). Reminders only.
-  const setupItems = f.setup ? (settings.setupChecks?.[f.setup] ?? DEFAULT_SETUP_CHECKS[f.setup] ?? []).filter(i => i.trim()) : [];
+  const setupItems = f.setup ? (shared.setupChecks?.[f.setup] ?? DEFAULT_SETUP_CHECKS[f.setup] ?? []).filter(i => i.trim()) : [];
   const pickSetup = s => setF(p => ({ ...p, setup: s, ticks: {} }));
   const toggleTick = item => setF(p => ({ ...p, ticks: { ...p.ticks, [item]: !p.ticks[item] } }));
   const ticked = setupItems.filter(i => f.ticks[i]).length;
   // Instruments you've traded before that aren't already in the dropdown
   const pastInstruments = useMemo(() => pastValues(trades, 'index', { exclude: instruments.map(i => i.name) }), [trades, instruments]);
 
-  // Real and demo trades are checked separately: demo trades never use up
-  // the real account's daily limits or cooldown, and the other way round.
-  const isDemo = f.account === 'Demo';
-  const sameAcct = useMemo(() => trades.filter(t => !!t.demo === isDemo), [trades, isDemo]);
+  // Each account is checked on its own: its own limits, cooldown and open
+  // trade (lib/accounts.js). The personal daily stop covers all real ones.
+  const account = findAccount(shared, f.accountId) || activeAccount(shared);
+  const backtest = account?.type === 'backtest';
+  const settings = accountSettings(shared, account, todayStr(now));
+  const sameAcct = useMemo(() => (account ? tradesOf(trades, account.id) : trades), [trades, account?.id]);
+  const personal = account?.type === 'real' ? personalStopStatus({ trades, settings: shared, date: todayStr(now) }) : null;
+  // Backtest trades take the date and time of the chart, not now.
+  const when = backtest && f.when ? new Date(f.when) : now;
   // The app's own revenge check: an entry soon after a losing trade
-  const revenge = revengeFlag(sameAcct, now, isDemo, settings.cooldownMin || 15);
-  const gate = useMemo(() => entryChecks({ now, form: { ...f, index: instrumentName }, settings, trades: sameAcct }), [now, f, settings, sameAcct]);
+  const revenge = !backtest && revengeFlag(sameAcct, now, settings.cooldownMin || 15);
+  const gate = useMemo(() => entryChecks({ now, form: { ...f, index: instrumentName }, settings, trades: sameAcct, backtest, personal }),
+    [now, f, settings, sameAcct, backtest, personal?.hit, personal?.pnl]);
   const left = gate.checks.filter(c => !c.ok && !c.soft).length;
   const outside = gate.canSave && !gate.inWindow;
   const overRisk = gate.canSave && !gate.riskOk;
@@ -55,20 +63,23 @@ export default function LogEntry({ now, go, toast }) {
 
   function save() {
     if (!gate.canSave) return;
+    if (backtest && !f.when) { toast('Pick the date and time of the backtest trade.'); return; }
     if (outside && !confirm('You are outside your trading window. Save this entry as a broken rule ("Outside window")?')) return;
     if (overRisk && !confirm(`Risk ${money(Number(f.riskAtSl))} is over your ${money(settings.maxLossPerTrade)} max. Save this entry as a broken rule ("Risk over limit")?`)) return;
     saveTrade({
-      id: newId(), status: 'open', date: todayStr(now), time: timeStr(now), openedAt: now.toISOString(),
+      id: newId(), status: 'open', date: todayStr(when), time: timeStr(when), openedAt: when.toISOString(),
+      accountId: account?.id, backtest: backtest || undefined,
       index: instrumentName, setup: f.setup, side: f.side, size: Number(f.size) || f.size,
       entry: Number(f.entry) || f.entry, sl: Number(f.sl), originalSl: Number(f.sl), tp: f.tp === '' ? '' : Number(f.tp),
       autoTags: revenge ? ['Revenge trade'] : [],
-      demo: isDemo, riskAtSl: Number(f.riskAtSl), plannedR: gate.rr.r != null ? +gate.rr.r.toFixed(2) : null, emotionBefore: f.emotionBefore, candleClose: f.candleClose,
+      demo: account ? account.type !== 'real' : false, riskAtSl: Number(f.riskAtSl), plannedR: gate.rr.r != null ? +gate.rr.r.toFixed(2) : null, emotionBefore: f.emotionBefore, candleClose: f.candleClose,
       inWindow: gate.inWindow, slSet: gate.slSet, riskOk: gate.riskOk, cooldownOk: gate.cooldownOk,
       allRules: gate.allOk,
       setupChecklist: setupItems.map(item => ({ item, ticked: !!f.ticks[item] })),
       setupChecklistDone: setupItems.length ? ticked === setupItems.length : null,
     });
-    setF(blank());
+    if (account) setActiveAccount(account.id);
+    setF({ ...blank(), accountId: account?.id || '' });
     toast('Entry saved. Close it on the Close tab when it ends.');
     go('close');
   }
@@ -79,8 +90,14 @@ export default function LogEntry({ now, go, toast }) {
 
       <div className="stack" style={{ gap: 6 }}>
         <span className="label">Account</span>
-        <Picker options={ACCOUNTS} value={f.account} onChange={set('account')} />
+        <AccountSelect settings={shared} value={account?.id || ''} onChange={id => setF(p => ({ ...p, accountId: id }))} />
       </div>
+
+      {backtest && (
+        <Field label="Backtest trade: date and time on the chart">
+          <input className="input num" type="datetime-local" value={f.when} onChange={set('when')} />
+        </Field>
+      )}
 
       {revenge && (
         <div className="card" style={{ borderColor: 'var(--warn)', fontSize: 13, lineHeight: 1.45 }}>

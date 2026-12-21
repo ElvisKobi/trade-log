@@ -1,3 +1,5 @@
+import { accountIdOf } from './accounts.js';
+
 // The rule engine: every check and every number the screens show comes
 // from here, so if a rule or a total looks wrong, this is the file to open.
 
@@ -32,7 +34,10 @@ export function rewardRisk({ entry, sl, tp, side }) {
 
 // ---------- the entry gate ----------
 // Returns each check and whether Save may unlock.
-export function entryChecks({ now, form, settings, trades }) {
+// `trades` = this account's trades only. `backtest` skips the checks that
+// only make sense live (window, day limits, cooldown, one open trade).
+// `personal` = personalStopStatus(): when hit, real accounts are locked.
+export function entryChecks({ now, form, settings, trades, backtest = false, personal = null }) {
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const inWindow = nowMin >= toMin(settings.windowStart) && nowMin <= toMin(settings.lastEntry);
   const slSet = form.sl !== '' && !isNaN(Number(form.sl));
@@ -66,8 +71,16 @@ export function entryChecks({ now, form, settings, trades }) {
     // setup's own checklist now covers what the candle must do.)
     { key: 'setup', label: 'Instrument, setup and emotion picked', ok: !!form.index && !!form.setup && !!form.emotionBefore, auto: true },
   ];
+  if (personal && personal.on && !backtest) {
+    const left = personal.amount + personal.pnl;
+    checks.splice(1, 0, { key: 'personal', label: personal.hit ? `Personal daily stop hit (${money(personal.pnl)} today on real accounts). Locked until tomorrow.` : `Personal stop: ${money(left)} left today`, ok: !personal.hit, auto: true });
+  }
+  if (backtest) {
+    const live = new Set(['window', 'day', 'cooldown', 'single']);
+    for (let i = checks.length - 1; i >= 0; i--) if (live.has(checks[i].key)) checks.splice(i, 1);
+  }
   const canSave = checks.every(c => c.ok || c.soft);
-  return { checks, allOk: checks.every(c => c.ok), canSave, inWindow, slSet, riskOk, cooldownOk, rr };
+  return { checks, allOk: checks.every(c => c.ok), canSave, inWindow: backtest || inWindow, slSet, riskOk, cooldownOk: backtest || cooldownOk, rr };
 }
 
 // Seconds of cooldown left since the last closed trade.
@@ -220,7 +233,7 @@ export function tradesCsv(trades, settings) {
   const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rows = trades.map(t => [t.date, fmtTime(t.time), t.index, t.setup, t.side, t.status === 'closed' ? t.pnl : '',
     yn(t.allRules), t.size, t.entry, t.sl, t.tp, t.exit ?? '', t.riskAtSl, yn(t.inWindow), t.cooldownOk ? 'TRUE' : 'FALSE', t.candleClose ? 'TRUE' : 'FALSE',
-    yn(t.slSet), yn(t.riskOk), t.emotionBefore, t.emotionAfter ?? '', t.mistake ?? '', t.notes ?? '', t.demo ? 'Demo' : 'Real', t.exitType ?? '', t.setupChecklistDone == null ? '' : yn(t.setupChecklistDone)]);
+    yn(t.slSet), yn(t.riskOk), t.emotionBefore, t.emotionAfter ?? '', t.mistake ?? '', t.notes ?? '', ((settings.accounts || []).find(a => a.id === accountIdOf(t))?.name || (t.demo ? 'Demo' : 'Real')), t.exitType ?? '', t.setupChecklistDone == null ? '' : yn(t.setupChecklistDone)]);
   return [head, ...rows].map(r => r.map(esc).join(',')).join('\n');
 }
 
@@ -254,11 +267,12 @@ export function chicagoHour(iso) {
 }
 export const hourLabel = h => `${((h + 11) % 12) + 1} ${h < 12 ? 'AM' : 'PM'}`;
 
-// Revenge trade: an entry within `minutes` of closing a losing trade on the
-// same account. The app sets this flag itself and never overwrites it.
-export function revengeFlag(trades, now, isDemo, minutes = 15) {
+// Revenge trade: an entry within `minutes` of closing a losing trade.
+// Pass one account's trades. The app sets this flag itself and never
+// overwrites it.
+export function revengeFlag(trades, now, minutes = 15) {
   const cutoff = now.getTime() - minutes * 60000;
-  return trades.some(t => t.status === 'closed' && t.pnl < 0 && !!t.demo === !!isDemo
+  return trades.some(t => t.status === 'closed' && t.pnl < 0
     && t.closedAt && new Date(t.closedAt).getTime() >= cutoff && new Date(t.closedAt).getTime() <= now.getTime());
 }
 
@@ -280,7 +294,9 @@ export const normSymbol = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/
 // The MT5 position that belongs to a journal trade: same instrument and
 // direction, opened within `minutes` of when the trade was logged, and not
 // already linked to another trade. Closest in time wins.
-export function matchMt5(trade, positions, trades = [], minutes = 10) {
+// With an account that has an MT5 login, only that login's positions count;
+// otherwise the position's demo/real flag must match the trade.
+export function matchMt5(trade, positions, trades = [], minutes = 10, account = null) {
   if (!trade || !positions?.length) return null;
   const used = new Set(trades.filter(t => t.mt5 && t.id !== trade.id).map(t => String(t.mt5.positionId)));
   const at = new Date(trade.openedAt).getTime();
@@ -289,7 +305,8 @@ export function matchMt5(trade, positions, trades = [], minutes = 10) {
     if (used.has(String(p.position_id))) continue;
     if (normSymbol(p.symbol) !== normSymbol(trade.index)) continue;
     if (p.side !== trade.side) continue;
-    if (!!p.is_demo !== !!trade.demo) continue;
+    if (account && account.login) { if (String(p.account) !== String(account.login).trim()) continue; }
+    else if (!!p.is_demo !== !!trade.demo) continue;
     const gap = Math.abs(new Date(p.open_time).getTime() - at);
     if (gap <= minutes * 60000 && gap < bestGap) { best = p; bestGap = gap; }
   }
@@ -318,6 +335,17 @@ export function mt5Stats(p) {
   const at = v => (v == null || !Number.isFinite(Number(v)) ? null : +((dir * (Number(v) - entry)) / risk).toFixed(2));
   return { r: Number.isFinite(exit) ? at(exit) : null, mfe: at(p.mfe_price), mae: at(p.mae_price) };
 }
+
+// MFE / MAE as price distance from the entry (for trades with no stop to
+// measure R against). Positive = in your favour, negative = against you.
+export function excursionPts(side, entry, mfePrice, maePrice) {
+  const e = Number(entry); if (!Number.isFinite(e)) return null;
+  const dir = side === 'Sell' ? -1 : 1;
+  const d = v => (v == null || !Number.isFinite(Number(v)) ? null : dir * (Number(v) - e));
+  const mfe = d(mfePrice), mae = d(maePrice);
+  return mfe == null && mae == null ? null : { mfe, mae };
+}
+export const fmtPts = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(2)} pts`);
 
 // Totals for every imported MT5 trade, journaled or not
 export function mt5Summary(positions) {

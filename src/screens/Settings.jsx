@@ -8,6 +8,7 @@ import SetupChecksEditor from '../components/SetupChecksEditor.jsx';
 import { THEMES } from '../theme/themes.js';
 import { tradesCsv, pastValues } from '../lib/rules.js';
 import { supabase } from '../data/supabase.js';
+import { AccountsEditor, PersonalStopEditor } from '../components/AccountsEditor.jsx';
 
 function download(name, text, type) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -99,26 +100,17 @@ export default function Settings({ go, toast }) {
         </div>
       </div>
 
-      <span className="section-title">Money</span>
+      <span className="section-title">Accounts</span>
+      <AccountsEditor settings={settings} saveAccount={store.saveAccount} mt5={store.mt5} toast={toast} />
+
+      <span className="section-title">Personal daily stop</span>
+      <PersonalStopEditor settings={settings} updateSettings={updateSettings} toast={toast} />
+
+      <span className="section-title">All accounts</span>
       <div className="grid2">
-        <Field label="Starting balance ($)"><NumberInput value={settings.startBalance} onCommit={v => updateSettings({ startBalance: v })} /></Field>
         <Field label="Monthly top-up ($)"><NumberInput value={settings.monthlyTopUp} onCommit={v => updateSettings({ monthlyTopUp: v })} /></Field>
-        <Field label="Max loss per trade ($)"><NumberInput value={settings.maxLossPerTrade} onCommit={v => updateSettings({ maxLossPerTrade: v })} /></Field>
-        <Field label="Daily loss limit ($)"><NumberInput value={settings.dailyLossLimit} onCommit={v => updateSettings({ dailyLossLimit: v })} /></Field>
-        <Field label="Daily profit target ($)"><NumberInput value={settings.dailyProfitTarget} onCommit={v => updateSettings({ dailyProfitTarget: v })} /></Field>
         <Field label="Take-profit target (R)"><NumberInput value={settings.targetR ?? 2} onCommit={v => updateSettings({ targetR: v })} /></Field>
         <Field label="Minimum R to enter"><NumberInput value={settings.minR ?? 1.5} onCommit={v => updateSettings({ minR: v })} /></Field>
-        <Field label="Max trades per day"><NumberInput value={settings.maxTradesPerDay} onCommit={v => updateSettings({ maxTradesPerDay: v })} /></Field>
-      </div>
-
-      <span className="section-title">Time</span>
-      <div className="grid3">
-        <Field label="Window opens"><input className="input num" type="time" value={settings.windowStart} onChange={txt('windowStart')} /></Field>
-        <Field label="Last entry"><input className="input num" type="time" value={settings.lastEntry} onChange={txt('lastEntry')} /></Field>
-        <Field label="Flat by"><input className="input num" type="time" value={settings.flatBy} onChange={txt('flatBy')} /></Field>
-      </div>
-      <div className="grid2">
-        <Field label="Cooldown (minutes)"><NumberInput value={settings.cooldownMin} onCommit={v => updateSettings({ cooldownMin: v })} /></Field>
         <Field label="Phase length (trades)"><NumberInput value={settings.phaseTrades} onCommit={v => updateSettings({ phaseTrades: v })} /></Field>
       </div>
 
