@@ -309,6 +309,36 @@ export function excursionR(t) {
   return { mfe: +((dir * (m.mfePrice - entry)) / risk).toFixed(2), mae: +((dir * (m.maePrice - entry)) / risk).toFixed(2) };
 }
 
+// R, MFE and MAE straight from an imported MT5 position (no journal entry
+// needed). 1R = open price to the original (first) stop.
+export function mt5Stats(p) {
+  const entry = Number(p?.open_price), stop = Number(p?.original_sl), exit = Number(p?.close_price);
+  if (![entry, stop].every(Number.isFinite) || !p.original_sl || entry === stop) return { r: null, mfe: null, mae: null };
+  const dir = p.side === 'Sell' ? -1 : 1, risk = Math.abs(entry - stop);
+  const at = v => (v == null || !Number.isFinite(Number(v)) ? null : +((dir * (Number(v) - entry)) / risk).toFixed(2));
+  return { r: Number.isFinite(exit) ? at(exit) : null, mfe: at(p.mfe_price), mae: at(p.mae_price) };
+}
+
+// Totals for every imported MT5 trade, journaled or not
+export function mt5Summary(positions) {
+  const ps = positions || [];
+  if (!ps.length) return null;
+  const net = ps.reduce((a, p) => a + Number(p.net || 0), 0);
+  const rs = ps.map(p => mt5Stats(p).r).filter(r => r != null);
+  const by = key => {
+    const m = new Map();
+    for (const p of ps) { const k = p[key] || '—'; const g = m.get(k) || { name: k, trades: 0, net: 0 }; g.trades++; g.net += Number(p.net || 0); m.set(k, g); }
+    return [...m.values()].map(g => ({ ...g, net: +g.net.toFixed(2) })).sort((a, b) => b.trades - a.trades);
+  };
+  return {
+    count: ps.length, wins: ps.filter(p => Number(p.net) > 0).length, net: +net.toFixed(2),
+    avgR: rs.length ? +(rs.reduce((a, r) => a + r, 0) / rs.length).toFixed(2) : null, rCount: rs.length,
+    noStopAtEntry: ps.filter(p => !p.original_sl).length, noTarget: ps.filter(p => !p.tp).length,
+    byReason: by('close_reason').map(g => ({ ...g, name: exitTypeFromMt5(g.name) })),
+    bySymbol: by('symbol'),
+  };
+}
+
 // ---------- suggestions ----------
 // Unique values you've typed before for one field (e.g. 'index' or
 // 'notes'), newest first. Used to suggest them as you type.

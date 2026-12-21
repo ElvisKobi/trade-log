@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Screen, CountUp, Picker } from '../components/ui.jsx';
 import { IconGear } from '../components/icons.jsx';
 import { useStore } from '../data/store.jsx';
-import { summary, money } from '../lib/rules.js';
+import { summary, money, mt5Summary } from '../lib/rules.js';
 import { getTheme } from '../theme/themes.js';
 
 const pct = v => (v == null ? '–' : `${Math.round(v * 100)}%`);
@@ -38,7 +38,7 @@ const tip = {
 };
 
 export default function Summary({ go }) {
-  const { trades: allTrades, settings } = useStore();
+  const { trades: allTrades, settings, mt5 } = useStore();
   // Real / Demo / All filter. Real is the default so demo tests never
   // blur your real numbers.
   const [acct, setAcct] = useState('Real');
@@ -156,6 +156,26 @@ export default function Summary({ go }) {
           </ResponsiveContainer>
         </ChartCard>
       )}
+
+      {(() => {
+        // Every trade TradeSync imported from MT5, journaled or not, for the account picked above
+        const ps = (mt5 || []).filter(p => acct === 'All' || !!p.is_demo === (acct === 'Demo'));
+        const m = mt5Summary(ps);
+        if (!m) return null;
+        return (
+          <div className="card stack" style={{ gap: 8 }}>
+            <div style={{ fontWeight: 600, fontSize: 14 }}>All MT5 trades (imported)</div>
+            <div className="muted" style={{ fontSize: 12 }}>Everything MT5 recorded, including trades not in your journal.</div>
+            <div className="row" style={{ fontSize: 13 }}><span>{m.count} trades · {pct(m.wins / m.count)} win{m.avgR != null ? ` · ${m.avgR > 0 ? '+' : ''}${m.avgR}R avg (${m.rCount})` : ''}</span><span className={`num ${m.net >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600 }}>{money(m.net, true)}</span></div>
+            {m.byReason.map(g => (
+              <div key={g.name} className="row" style={{ fontSize: 12 }}><span className="muted">{g.name}</span><span className="num">{g.trades} · {money(g.net, true)}</span></div>
+            ))}
+            <div className="muted" style={{ fontSize: 12, borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+              {m.bySymbol.length} instrument{m.bySymbol.length === 1 ? '' : 's'} traded · {m.noTarget} of {m.count} had no take profit · {m.noStopAtEntry} with no recorded first stop
+            </div>
+          </div>
+        );
+      })()}
 
       {s.excursion && (
         <div className="card stack" style={{ gap: 8 }}>

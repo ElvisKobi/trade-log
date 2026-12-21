@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useStore } from '../data/store.jsx';
 import { Screen, Picker } from '../components/ui.jsx';
 import { SETUPS } from '../data/defaults.js';
-import { fmtTime, money, rMultiple, mistakeTags, chicagoHour, hourLabel, excursionR, exitTypeFromMt5 } from '../lib/rules.js';
+import { fmtTime, money, rMultiple, mistakeTags, chicagoHour, hourLabel, excursionR, exitTypeFromMt5, mt5Stats } from '../lib/rules.js';
 import Screenshots from '../components/Screenshots.jsx';
 
 const ACCOUNT_FILTER = ['All', 'Real', 'Demo'];
@@ -51,6 +51,7 @@ export default function History({ go }) {
   const mt5Only = (mt5 || []).filter(p => !linkedIds.has(String(p.position_id)))
     .filter(p => acct === 'All' || !!p.is_demo === (acct === 'Demo'));
   const [showMt5, setShowMt5] = useState(false);
+  const [openMt5, setOpenMt5] = useState(null);
 
   const closed = list.filter(t => t.status === 'closed');
   const pnl = closed.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
@@ -78,12 +79,31 @@ export default function History({ go }) {
             <span><strong>{mt5Only.length} MT5 trade{mt5Only.length === 1 ? '' : 's'}</strong> not in your journal</span>
             <span className="muted">{showMt5 ? 'Hide' : 'Show'}</span>
           </button>
-          {showMt5 && mt5Only.map(p => (
-            <div key={p.position_id} className="row" style={{ fontSize: 12, borderTop: '1px solid var(--border)', paddingTop: 6 }}>
-              <span>{p.is_demo ? 'DEMO · ' : ''}{new Date(p.open_time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {p.symbol} · {p.side} · {exitTypeFromMt5(p.close_reason)}</span>
-              <span className={`num ${p.net >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600 }}>{money(Number(p.net), true)}</span>
-            </div>
-          ))}
+          {showMt5 && mt5Only.map(p => {
+            const st = mt5Stats(p), isOpen = openMt5 === p.position_id;
+            const fmtR = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}R`);
+            return (
+              <div key={p.position_id} style={{ borderTop: '1px solid var(--border)', paddingTop: 6 }}>
+                <button type="button" className="row" aria-expanded={isOpen} onClick={() => setOpenMt5(isOpen ? null : p.position_id)}
+                  style={{ background: 'none', border: 0, padding: 0, color: 'inherit', width: '100%', textAlign: 'left', fontSize: 12 }}>
+                  <span>{p.is_demo ? 'DEMO · ' : ''}{new Date(p.open_time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {p.symbol} · {p.side}</span>
+                  <span className={`num ${p.net >= 0 ? 'profit' : 'loss'}`} style={{ fontWeight: 600 }}>{money(Number(p.net), true)}</span>
+                </button>
+                {isOpen && (
+                  <div className="stack" style={{ gap: 3, fontSize: 12, marginTop: 6 }}>
+                    <Line k="Lots" v={p.volume} />
+                    <Line k="In / out" v={`${p.open_price} / ${p.close_price}`} />
+                    <Line k="First stop / last stop" v={`${p.original_sl ?? '—'} / ${p.final_sl ?? '—'}`} />
+                    <Line k="How it closed" v={exitTypeFromMt5(p.close_reason)} />
+                    <Line k="Result in R" v={fmtR(st.r)} good={st.r > 0} bad={st.r < 0} />
+                    <Line k="Best it got (MFE)" v={fmtR(st.mfe)} />
+                    <Line k="Worst it got (MAE)" v={fmtR(st.mae)} />
+                    {st.r == null && <div className="muted" style={{ fontSize: 11 }}>No R: MT5 has no first stop for this trade (it closed before TradeSync recorded stops).</div>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
           {showMt5 && <div className="muted" style={{ fontSize: 11 }}>These came from MT5 with no matching journal entry (no plan, checklist or feelings).</div>}
         </div>
       )}
