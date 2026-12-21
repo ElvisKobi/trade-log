@@ -6,7 +6,8 @@
 
 import { createContext, useContext, useEffect, useMemo, useReducer, useState, useCallback } from 'react';
 import { DEFAULT_SETTINGS } from './defaults.js';
-import { supabase, pullAll, pushRow, deleteRow, removeTradeScreenshots, pullMt5 } from './supabase.js';
+import { supabase, pullAll, pushRow, deleteRow, removeTradeScreenshots, pullMt5, onCloudStatus } from './supabase.js';
+import { pickSettings, mergeByKey } from '../lib/sync.js';
 
 const KEY = 'tradelog.v1';
 
@@ -60,36 +61,32 @@ export function StoreProvider({ children }) {
     localStorage.setItem(KEY, JSON.stringify(state));
   }, [state]);
 
-  // On start, merge in anything newer from Supabase.
+  // Is Supabase answering? Settings shows a warning when it isn't.
+  const [cloud, setCloud] = useState({ ok: true });
+  useEffect(() => onCloudStatus(setCloud), []);
+
+  // On start, merge with Supabase: for every trade, session and the
+  // settings, the newer copy wins (lib/sync.js), and anything the phone
+  // has newer or that Supabase is missing gets uploaded.
   useEffect(() => {
     if (!supabase) return;
     pullAll().then(remote => {
       if (!remote) return;
       const local = load();
-      const byId = new Map(local.trades.map(t => [t.id, t]));
-      for (const t of remote.trades) {
-        const l = byId.get(t.id);
-        if (!l || (t.updatedAt || '') > (l.updatedAt || '')) byId.set(t.id, t);
-      }
-      const sessions = new Map(local.sessions.map(s => [s.date, s]));
-      for (const s of remote.sessions) sessions.set(s.date, s);
+      const trades = mergeByKey(local.trades, remote.trades, t => t.id);
+      const sessions = mergeByKey(local.sessions, remote.sessions, s => s.date, remote.sessionTimes);
+      const set = pickSettings(local.settings, remote.settings, remote.settingsTime);
       const merged = {
-        trades: [...byId.values()].sort((a, b) => a.openedAt.localeCompare(b.openedAt)),
-        sessions: [...sessions.values()].sort((a, b) => a.date.localeCompare(b.date)),
-        settings: remote.settings ? { ...local.settings, ...remote.settings } : local.settings,
+        trades: trades.list.sort((a, b) => a.openedAt.localeCompare(b.openedAt)),
+        sessions: sessions.list.sort((a, b) => a.date.localeCompare(b.date)),
+        // defaults first, so settings added in a newer version still get a value
+        settings: { ...DEFAULT_SETTINGS, ...set.settings },
       };
       dispatch({ type: 'replaceAll', state: merged });
 
-      // Upload anything on the phone that Supabase is missing or has an
-      // older copy of (trades logged before you connected the database,
-      // or saved while the phone was offline).
-      const remoteById = new Map(remote.trades.map(t => [t.id, t]));
-      const remoteDates = new Set(remote.sessions.map(s => s.date));
-      merged.trades
-        .filter(t => !remoteById.has(t.id) || (t.updatedAt || '') > (remoteById.get(t.id).updatedAt || ''))
-        .forEach(t => pushRow('trades', t.id, t));
-      merged.sessions.filter(s => !remoteDates.has(s.date)).forEach(s => pushRow('sessions', s.date, s));
-      if (!remote.settings) pushRow('settings', 'me', merged.settings);
+      trades.upload.forEach(t => pushRow('trades', t.id, t));
+      sessions.upload.forEach(s => pushRow('sessions', s.date, s));
+      if (set.upload) pushRow('settings', 'me', merged.settings);
     });
   }, []);
 
@@ -105,19 +102,22 @@ export function StoreProvider({ children }) {
       removeTradeScreenshots(id).finally(() => deleteRow('trades', id));
     },
     saveSession(session) {
-      dispatch({ type: 'upsertSession', session });
-      pushRow('sessions', session.date, session);
+      const s = { ...session, updatedAt: new Date().toISOString() };
+      dispatch({ type: 'upsertSession', session: s });
+      pushRow('sessions', s.date, s);
     },
     updateSettings(patch) {
-      dispatch({ type: 'settings', patch });
-      pushRow('settings', 'me', { ...state.settings, ...patch });
+      // the time stamp is what lets the newer copy win on the next start
+      const p = { ...patch, updatedAt: new Date().toISOString() };
+      dispatch({ type: 'settings', patch: p });
+      pushRow('settings', 'me', { ...state.settings, ...p });
     },
     importAll(data) {
       dispatch({ type: 'replaceAll', state: { ...load(), ...data } });
     },
   }), [state.settings]);
 
-  return <StoreCtx.Provider value={{ ...state, ...api, mt5, refreshMt5 }}>{children}</StoreCtx.Provider>;
+  return <StoreCtx.Provider value={{ ...state, ...api, mt5, refreshMt5, cloud }}>{children}</StoreCtx.Provider>;
 }
 
 export const useStore = () => useContext(StoreCtx);

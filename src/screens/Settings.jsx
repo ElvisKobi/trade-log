@@ -135,6 +135,12 @@ export default function Settings({ go, toast }) {
         {supabase ? 'Cloud backup is on (Supabase). Your journal is saved on this phone and in the cloud.'
           : 'Saved on this phone only. Export a backup now and then, or add Supabase keys to back up to the cloud.'}
       </div>
+      {supabase && !store.cloud.ok && (
+        <div className="card" style={{ fontSize: 13, lineHeight: 1.5, borderColor: 'var(--warn)' }}>
+          <strong style={{ color: 'var(--warn)' }}>Cloud {store.cloud.what === 'load' ? 'load' : 'saves'} failing</strong> since {new Date(store.cloud.failedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.
+          {' '}Your journal is still saved on this phone. Check that the Supabase project isn't paused, then reopen the app: it uploads whatever is newer here.
+        </div>
+      )}
       <button className="ghost" onClick={() => download(`trade-log-${new Date().toISOString().slice(0, 10)}.csv`, tradesCsv(trades, settings), 'text/csv')}>
         Export trades (CSV for the Journal Sheet)
       </button>

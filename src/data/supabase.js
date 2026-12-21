@@ -10,30 +10,54 @@ const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export const supabase = url && key ? createClient(url, key) : null;
 
+// Cloud health, for the warning in Settings. ok = the last call worked.
+let status = { ok: true, failedAt: null, what: '' };
+const listeners = new Set();
+export function onCloudStatus(fn) { listeners.add(fn); fn(status); return () => listeners.delete(fn); }
+function report(ok, what) {
+  if (ok && status.ok) return;
+  status = ok ? { ok: true, failedAt: null, what: '' } : { ok: false, failedAt: new Date().toISOString(), what };
+  listeners.forEach(fn => fn(status));
+}
+
 export async function pullAll() {
   if (!supabase) return null;
   try {
     const [t, s, st] = await Promise.all([
-      supabase.from('trades').select('data'),
-      supabase.from('sessions').select('data'),
-      supabase.from('settings').select('data').eq('id', 'me').maybeSingle(),
+      supabase.from('trades').select('data, updated_at'),
+      supabase.from('sessions').select('id, data, updated_at'),
+      supabase.from('settings').select('data, updated_at').eq('id', 'me').maybeSingle(),
     ]);
-    if (t.error || s.error) throw t.error || s.error;
+    if (t.error || s.error || st.error) throw t.error || s.error || st.error;
+    report(true);
     return {
       trades: (t.data || []).map(r => r.data),
       sessions: (s.data || []).map(r => r.data),
+      // the row's own save time, for records saved before they carried updatedAt
+      sessionTimes: new Map((s.data || []).map(r => [r.id, r.updated_at])),
       settings: st.data ? st.data.data : null,
+      settingsTime: st.data ? st.data.updated_at : null,
     };
   } catch (e) {
     console.warn('Supabase pull failed, using phone data only', e);
+    report(false, 'load');
     return null;
   }
 }
 
+// Returns true when the save reached Supabase.
 export async function pushRow(table, id, data) {
-  if (!supabase) return;
-  const { error } = await supabase.from(table).upsert({ id, data, updated_at: new Date().toISOString() });
-  if (error) console.warn(`Supabase save to ${table} failed`, error);
+  if (!supabase) return false;
+  try {
+    const { error } = await supabase.from(table).upsert({ id, data, updated_at: new Date().toISOString() });
+    if (error) throw error;
+    report(true);
+    return true;
+  } catch (e) {
+    console.warn(`Supabase save to ${table} failed`, e);
+    report(false, 'save');
+    return false;
+  }
 }
 
 export async function deleteRow(table, id) {
