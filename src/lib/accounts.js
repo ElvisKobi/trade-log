@@ -16,7 +16,7 @@ export const TYPE_LABEL = { real: 'Real', demo: 'Demo', backtest: 'Backtest' };
 // Settings that belong to each account. Everything else (setups,
 // instruments, minimum R, theme) is shared by all accounts.
 export const LIMIT_KEYS = ['startBalance', 'maxLossPerTrade', 'dailyLossLimit', 'dailyProfitTarget',
-  'maxTradesPerDay', 'windowStart', 'lastEntry', 'flatBy', 'cooldownMin', 'countMt5'];
+  'maxTradesPerDay', 'windowStart', 'lastEntry', 'flatBy', 'cooldownMin', 'countMt5', 'riskPct'];
 
 // Does this account count MT5 trades you didn't log toward its limits?
 // On unless turned off (accounts made before the switch have no value).

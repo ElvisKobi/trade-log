@@ -1,4 +1,4 @@
-import { accountIdOf, accountForLogin, dayKey, countsMt5 } from './accounts.js';
+import { accountIdOf, accountForLogin, dayKey, countsMt5, positionsOf, tradesOf } from './accounts.js';
 
 // The rule engine: every check and every number the screens show comes
 // from here, so if a rule or a total looks wrong, this is the file to open.
@@ -460,14 +460,39 @@ export function mt5Charts(positions) {
 
   // MFE vs where the trade closed, both in R (trades with a first stop only)
   const excursion = ps.map(p => ({ p, s: mt5Stats(p) })).filter(x => x.s.mfe != null && x.s.r != null)
-    .map(({ p, s }) => ({ mfe: s.mfe, r: s.r, symbol: p.symbol }));
+    .map(({ p, s }) => ({ mfe: s.mfe, r: s.r, mae: s.mae, symbol: p.symbol }));
   const winners = excursion.filter(x => x.r > 0);
   const leftOnTable = winners.length ? +(winners.reduce((a, x) => a + (x.mfe - x.r), 0) / winners.length).toFixed(2) : null;
 
+  // MAE: how far trades went against you first (is the stop the right size?)
+  const losers = excursion.filter(x => x.r <= 0);
+  const mae = excursion.length ? {
+    winners: winners.length,
+    avgWinnerMae: winners.length ? +(winners.reduce((a, x) => a + x.mae, 0) / winners.length).toFixed(2) : null,
+    winnersPastHalf: winners.filter(x => x.mae <= -0.5).length,
+    losers: losers.length,
+    losersWentYourWay: losers.filter(x => x.mfe >= 1).length,
+  } : null;
+
   const busy = byHour.filter(h => h.trades >= 3);
   return {
-    equity, byHour, bySymbol, byReason, excursion, leftOnTable,
+    equity, byHour, bySymbol, byReason, excursion, leftOnTable, mae,
     bestHour: busy.length ? busy.reduce((a, b) => (b.pnl > a.pnl ? b : a)) : null,
     worstHour: busy.length ? busy.reduce((a, b) => (b.pnl < a.pnl ? b : a)) : null,
   };
 }
+
+// ---------- risk per trade from the balance ----------
+// Balance = the account's starting balance + its results so far: MT5 trades
+// when its login is linked (the real record), else the trades you logged.
+export function accountBalance({ account, trades, positions }) {
+  if (!account) return null;
+  const start = Number(account.limits?.startBalance) || 0;
+  const ps = positionsOf(positions, account);
+  const net = ps.length ? ps.reduce((a, p) => a + (Number(p.net) || 0), 0)
+    : tradesOf(trades, account.id).filter(t => t.status === 'closed' && !t.fromMt5).reduce((a, t) => a + (Number(t.pnl) || 0), 0);
+  return +(start + net).toFixed(2);
+}
+
+// The most one trade should lose at `pct` % of the balance.
+export const riskBudget = (balance, pct) => (balance > 0 && pct > 0 ? +((balance * pct) / 100).toFixed(2) : null);

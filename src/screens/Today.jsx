@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { Screen, Bar, CountUp } from '../components/ui.jsx';
 import { IconGear } from '../components/icons.jsx';
 import { useStore } from '../data/store.jsx';
-import { dayStats, summary, todayStr, fmtTime, timeStr, money, toMin, cooldownLeft, fmtCountdown, withMt5Trades } from '../lib/rules.js';
+import { dayStats, summary, todayStr, fmtTime, timeStr, money, toMin, cooldownLeft, fmtCountdown, withMt5Trades, accountBalance, riskBudget } from '../lib/rules.js';
 import { useEffect } from 'react';
 import AccountSelect from '../components/AccountSelect.jsx';
 import { activeAccount, accountSettings, tradesOf, personalStopStatus } from '../lib/accounts.js';
@@ -20,6 +20,9 @@ export default function Today({ now, go }) {
   const settings = accountSettings(shared, account, todayStr(now));
   const trades = account ? tradesOf(allTrades, account.id) : allTrades;
   const personal = personalStopStatus({ trades: allTrades, settings: shared, date: todayStr(now) });
+  // max loss per trade at a fixed % of the balance
+  const balance = accountBalance({ account, trades: logged, positions: mt5 });
+  const budget = riskBudget(balance, settings.riskPct ?? 2);
   const day = dayStats({ trades, settings, date: todayStr(now) });
   const all = summary({ trades: trades.filter(t => !t.fromMt5), settings });
   const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -74,6 +77,15 @@ export default function Today({ now, go }) {
       <div className="card stack" style={{ gap: 10 }}>
         <div className="row" style={{ fontSize: 13 }}><span className="muted">Daily loss limit</span><span className="num">{money(lossUsed)} / {money(settings.dailyLossLimit)}</span></div>
         <Bar pct={(lossUsed / settings.dailyLossLimit) * 100} color="var(--loss)" />
+        {budget != null && (
+          <div className="row" style={{ fontSize: 13, marginTop: 4 }}>
+            <span className="muted">Risk per trade ({settings.riskPct ?? 2}% of {money(balance)})</span>
+            <span className="num" style={{ fontWeight: 600 }}>{money(budget)}</span>
+          </div>
+        )}
+        {budget != null && settings.maxLossPerTrade > budget && (
+          <div style={{ fontSize: 12, color: 'var(--warn)' }}>Your max loss per trade ({money(settings.maxLossPerTrade)}) is above {settings.riskPct ?? 2}% of the balance. Lower it in Settings → Accounts.</div>
+        )}
         {day.list.some(t => t.fromMt5) && (
           <div className="muted" style={{ fontSize: 12 }}>Includes {day.list.filter(t => t.fromMt5).length} MT5 trade{day.list.filter(t => t.fromMt5).length === 1 ? '' : 's'} you didn't log.</div>
         )}

@@ -91,6 +91,7 @@ export function AccountsEditor({ settings, saveAccount, mt5, toast }) {
               <div className="grid2">
                 <Field label="Starting balance ($)"><NumberInput value={eff.startBalance} onCommit={v => setLimit(a, 'startBalance', v)} /></Field>
                 <Field label="Max loss per trade ($)"><NumberInput value={eff.maxLossPerTrade} onCommit={v => setLimit(a, 'maxLossPerTrade', v)} /></Field>
+                <Field label="Risk per trade (% of balance)"><NumberInput value={eff.riskPct ?? 2} onCommit={v => setLimit(a, 'riskPct', v)} /></Field>
                 <Field label="Daily loss limit ($)"><NumberInput value={eff.dailyLossLimit} onCommit={v => setLimit(a, 'dailyLossLimit', v)} /></Field>
                 <Field label="Daily profit target ($)"><NumberInput value={eff.dailyProfitTarget} onCommit={v => setLimit(a, 'dailyProfitTarget', v)} /></Field>
                 <Field label="Max trades per day"><NumberInput value={eff.maxTradesPerDay} onCommit={v => setLimit(a, 'maxTradesPerDay', v)} /></Field>

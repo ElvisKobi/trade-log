@@ -7,7 +7,7 @@ import { useStore, newId } from '../data/store.jsx';
 import { SETUPS, SIDES, EMOTIONS_BEFORE, DEFAULT_SETUP_CHECKS } from '../data/defaults.js';
 import AccountSelect from '../components/AccountSelect.jsx';
 import { activeAccount, findAccount, accountSettings, tradesOf, personalStopStatus } from '../lib/accounts.js';
-import { entryChecks, todayStr, timeStr, fmtTime, money, pastValues, revengeFlag, withMt5Trades } from '../lib/rules.js';
+import { entryChecks, todayStr, timeStr, fmtTime, money, pastValues, revengeFlag, withMt5Trades, accountBalance, riskBudget } from '../lib/rules.js';
 
 export default function LogEntry({ now, go, toast }) {
   const { trades: logged, settings: shared, saveTrade, setActiveAccount, mt5, refreshMt5 } = useStore();
@@ -53,6 +53,9 @@ export default function LogEntry({ now, go, toast }) {
   const backtest = account?.type === 'backtest';
   const settings = accountSettings(shared, account, todayStr(now));
   const sameAcct = useMemo(() => (account ? tradesOf(trades, account.id) : trades), [trades, account?.id]);
+  // risk budget: a fixed % of this account's balance (lib/rules.js)
+  const balance = accountBalance({ account, trades: logged, positions: mt5 });
+  const budget = riskBudget(balance, settings.riskPct ?? 2);
   const personal = account?.type === 'real' ? personalStopStatus({ trades, settings: shared, date: todayStr(now) }) : null;
   // Backtest trades take the date and time of the chart, not now.
   const when = backtest && f.when ? new Date(f.when) : now;
@@ -168,6 +171,12 @@ export default function LogEntry({ now, go, toast }) {
       <Field label={`Loss if stop is hit · max ${money(settings.maxLossPerTrade)}`}>
         <input className="input num" inputMode="decimal" value={f.riskAtSl} onChange={set('riskAtSl')} placeholder="Check in MT5" />
       </Field>
+      {budget != null && (
+        <div className="muted" style={{ fontSize: 12, marginTop: -6 }}>
+          {settings.riskPct ?? 2}% of your {money(balance)} balance = <strong>{money(budget)}</strong> per trade.
+          {Number(f.riskAtSl) > budget ? ' This trade risks more: pick a smaller lot.' : ''}
+        </div>
+      )}
 
       <div>
         <span className="label">How do I feel right now?</span>

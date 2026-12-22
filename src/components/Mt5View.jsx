@@ -115,6 +115,18 @@ export default function Mt5View({ positions, linked }) {
         </div>
       </Card>
 
+      <Card title="MAE: how far trades went against you"
+        info="MAE = the furthest price went against you while the trade was open, in R (negative). It checks your stop. If winners rarely dip past −0.5R, the stop may be wider than needed. If many losers first went +1R your way and then hit the stop, a break-even or partial-profit rule would have saved them.">
+        {c.mae ? (
+          <div className="stack" style={{ gap: 6, fontSize: 13 }}>
+            <div className="row"><span>Winners: average dip before working</span><span className="num">{c.mae.avgWinnerMae != null ? `${c.mae.avgWinnerMae}R` : '–'}</span></div>
+            <div className="row"><span>Winners that dipped past −0.5R</span><span className="num">{c.mae.winnersPastHalf} of {c.mae.winners}</span></div>
+            <div className="row"><span>Losers that were +1R up first</span><span className="num">{c.mae.losersWentYourWay} of {c.mae.losers}</span></div>
+            <div className="muted" style={{ fontSize: 12 }}>From {c.excursion.length} trades with a recorded first stop.</div>
+          </div>
+        ) : <div className="muted" style={{ fontSize: 13 }}>Needs trades where TradeSync recorded the first stop.</div>}
+      </Card>
+
       <Card title="MFE vs result" h={c.excursion.length ? 220 : null}
         sub={c.excursion.length ? `${c.excursion.length} trades with a first stop` : null}
         info="Each dot is one trade. Across = MFE, the furthest price went for you while the trade was open (in R). Up = where you actually closed (in R). Dots on the dashed line closed at their best. Dots far below it gave back most of what the market offered.">
