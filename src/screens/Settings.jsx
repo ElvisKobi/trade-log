@@ -57,6 +57,12 @@ export default function Settings({ go, toast }) {
       right={<button className="icon-btn" aria-label="Back" onClick={() => go('today')} style={{ fontSize: 20 }}>×</button>}>
 
 
+      <span className="section-title">Accounts</span>
+      <AccountsEditor settings={settings} saveAccount={store.saveAccount} mt5={store.mt5} toast={toast} />
+
+      <span className="section-title">Personal daily stop</span>
+      <PersonalStopEditor settings={settings} updateSettings={updateSettings} toast={toast} />
+
       <span className="section-title">Theme</span>
       <div className="grid2">
         {Object.entries(THEMES).map(([k, t]) => {
@@ -99,12 +105,6 @@ export default function Settings({ go, toast }) {
           <button className="icon-btn" aria-label="Add instrument" onClick={addInstrument} style={{ fontSize: 20, color: 'var(--accent)' }}>+</button>
         </div>
       </div>
-
-      <span className="section-title">Accounts</span>
-      <AccountsEditor settings={settings} saveAccount={store.saveAccount} mt5={store.mt5} toast={toast} />
-
-      <span className="section-title">Personal daily stop</span>
-      <PersonalStopEditor settings={settings} updateSettings={updateSettings} toast={toast} />
 
       <span className="section-title">All accounts</span>
       <div className="grid2">

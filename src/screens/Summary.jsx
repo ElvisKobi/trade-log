@@ -50,7 +50,7 @@ export default function Summary({ go }) {
     : { ...shared, startBalance: included.reduce((a, x) => a + (Number(x.limits?.startBalance) || 0), 0) };
   const trades = acct === 'all' ? allTrades : tradesOf(allTrades, acct);
   const s = summary({ trades, settings });
-  const filter = <AccountSelect settings={shared} value={acct} onChange={setAcct} withAll />;
+  const filter = <AccountSelect settings={shared} value={acct} onChange={setAcct} withAll onManage={() => go('settings')} />;
   // All accounts: each account side by side
   const compare = acct === 'all' ? (shared.accounts || []).map(a => {
     const sum = summary({ trades: tradesOf(allTrades, a.id), settings: accountSettings(shared, a, todayStr()) });

@@ -90,7 +90,7 @@ export default function LogEntry({ now, go, toast }) {
 
       <div className="stack" style={{ gap: 6 }}>
         <span className="label">Account</span>
-        <AccountSelect settings={shared} value={account?.id || ''} onChange={id => setF(p => ({ ...p, accountId: id }))} />
+        <AccountSelect settings={shared} value={account?.id || ''} onChange={id => setF(p => ({ ...p, accountId: id }))} onManage={() => go('settings')} />
       </div>
 
       {backtest && (

@@ -37,7 +37,7 @@ export default function Today({ now, go }) {
     <Screen eyebrow={now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + fmtTime(timeStr(now))}
       title="Today" right={<button className="icon-btn" aria-label="Settings" onClick={() => go('settings')}><IconGear size={20} /></button>}>
 
-      <AccountSelect settings={shared} value={account?.id || ''} onChange={setActiveAccount} />
+      <AccountSelect settings={shared} value={account?.id || ''} onChange={setActiveAccount} onManage={() => go('settings')} />
 
       <motion.div key={banner.tag} className={`banner ${banner.kind}`} initial={{ opacity: 0, scale: 0.97 }}
         animate={banner.kind === 'stop' ? { opacity: 1, scale: [1, 1.015, 1] } : { opacity: 1, scale: 1 }}

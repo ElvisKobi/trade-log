@@ -62,7 +62,7 @@ export default function History({ go }) {
 
   return (
     <Screen eyebrow={`${list.length} trade${list.length === 1 ? '' : 's'}`} title="History">
-      <AccountSelect settings={settings} value={acct} onChange={setAcct} withAll />
+      <AccountSelect settings={settings} value={acct} onChange={setAcct} withAll onManage={() => go('settings')} />
       <Picker options={RESULT_FILTER} value={result} onChange={setResult} />
       <select className="input" aria-label="Filter by setup" value={setup} onChange={e => setSetup(e.target.value)}>
         {setupOptions.map(s => <option key={s} value={s}>{s}</option>)}
