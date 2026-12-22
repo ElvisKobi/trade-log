@@ -11,6 +11,7 @@ import { activeAccount, findAccount, openAccounts, accountSettings, tradesOf, po
 import { useStore } from '../data/store.jsx';
 import { summary, money, mt5Summary, todayStr } from '../lib/rules.js';
 import { getTheme } from '../theme/themes.js';
+import Mt5View from '../components/Mt5View.jsx';
 
 const pct = v => (v == null ? '–' : `${Math.round(v * 100)}%`);
 
@@ -60,10 +61,26 @@ export default function Summary({ go }) {
 
   const gear = <button className="icon-btn" aria-label="Settings" onClick={() => go('settings')}><IconGear size={20} /></button>;
 
+  // MT5 (what TradeSync imported) or Journal (what you logged). Starts on
+  // MT5, since that's where most trades are.
+  const [view, setView] = useState('MT5');
+  const viewSwitch = <Picker options={['MT5', 'Journal']} value={view} onChange={setView} />;
+  if (view === 'MT5') {
+    const ps = acct === 'all' ? (mt5 || []) : positionsOf(mt5, account);
+    return (
+      <Screen eyebrow={`${account ? account.name : 'All accounts'} · ${ps.length} MT5 trade${ps.length === 1 ? '' : 's'}`} title="Summary" right={gear}>
+        {filter}
+        {viewSwitch}
+        <Mt5View positions={ps} linked={acct === 'all' || !!account?.login} />
+      </Screen>
+    );
+  }
+
   if (!s.count) {
     return (
       <Screen eyebrow="All time" title="Summary" right={gear}>
         {filter}
+        {viewSwitch}
         <div className="card empty">Charts appear after your first closed trade.<br />Log an entry, close it, and come back.</div>
       </Screen>
     );
@@ -72,6 +89,7 @@ export default function Summary({ go }) {
   return (
     <Screen eyebrow={`${account ? account.name : 'All accounts'} · ${s.count} closed trade${s.count === 1 ? "" : "s"}`} title="Summary" right={gear}>
       {filter}
+      {viewSwitch}
       {compare.length > 1 && (
         <div className="card stack" style={{ gap: 8 }}>
           <div style={{ fontWeight: 600, fontSize: 14 }}>Accounts side by side</div>

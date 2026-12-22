@@ -430,3 +430,44 @@ export function withMt5Trades(trades, positions, accounts, today = todayStr()) {
   });
   return [...trades, ...shaped];
 }
+
+// ---------- MT5 view in Summary ----------
+// Everything the MT5 charts need, from MT5 positions alone (no logging).
+export function mt5Charts(positions) {
+  const ps = [...(positions || [])].filter(p => p.close_time)
+    .sort((a, b) => isoTime(a.close_time).localeCompare(isoTime(b.close_time)));
+  if (!ps.length) return null;
+  const net = p => Number(p.net) || 0;
+
+  // running P/L, trade by trade, oldest first
+  let run = 0;
+  const equity = [{ name: 'Start', pnl: 0 }, ...ps.map((p, i) => { run += net(p); return { name: `#${i + 1}`, pnl: +run.toFixed(2) }; })];
+
+  const groupBy = (keyOf, label = k => k) => {
+    const m = new Map();
+    for (const p of ps) {
+      const k = keyOf(p);
+      if (k == null) continue;
+      const g = m.get(k) || { key: k, trades: 0, wins: 0, pnl: 0 };
+      g.trades++; if (net(p) > 0) g.wins++; g.pnl += net(p);
+      m.set(k, g);
+    }
+    return [...m.values()].map(g => ({ name: label(g.key), key: g.key, trades: g.trades, winRate: g.wins / g.trades, pnl: +g.pnl.toFixed(2) }));
+  };
+  const byHour = groupBy(p => chicagoHour(isoTime(p.open_time)), hourLabel).sort((a, b) => a.key - b.key);
+  const bySymbol = groupBy(p => p.symbol || '—').sort((a, b) => b.pnl - a.pnl);
+  const byReason = groupBy(p => exitTypeFromMt5(p.close_reason)).sort((a, b) => b.trades - a.trades);
+
+  // MFE vs where the trade closed, both in R (trades with a first stop only)
+  const excursion = ps.map(p => ({ p, s: mt5Stats(p) })).filter(x => x.s.mfe != null && x.s.r != null)
+    .map(({ p, s }) => ({ mfe: s.mfe, r: s.r, symbol: p.symbol }));
+  const winners = excursion.filter(x => x.r > 0);
+  const leftOnTable = winners.length ? +(winners.reduce((a, x) => a + (x.mfe - x.r), 0) / winners.length).toFixed(2) : null;
+
+  const busy = byHour.filter(h => h.trades >= 3);
+  return {
+    equity, byHour, bySymbol, byReason, excursion, leftOnTable,
+    bestHour: busy.length ? busy.reduce((a, b) => (b.pnl > a.pnl ? b : a)) : null,
+    worstHour: busy.length ? busy.reduce((a, b) => (b.pnl < a.pnl ? b : a)) : null,
+  };
+}
