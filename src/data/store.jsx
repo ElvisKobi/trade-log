@@ -55,7 +55,13 @@ export function StoreProvider({ children }) {
   // start and whenever a screen asks (e.g. opening Close); kept in memory only.
   const [mt5, setMt5] = useState([]);
   const refreshMt5 = useCallback(() => pullMt5().then(setMt5), []);
-  useEffect(() => { refreshMt5(); }, [refreshMt5]);
+  // MT5 trades count toward today's limits, so keep them fresh: on start,
+  // then every minute while the app is open and visible.
+  useEffect(() => {
+    refreshMt5();
+    const id = setInterval(() => { if (document.visibilityState === 'visible') refreshMt5(); }, 60000);
+    return () => clearInterval(id);
+  }, [refreshMt5]);
 
   // Save to the phone on every change.
   useEffect(() => {

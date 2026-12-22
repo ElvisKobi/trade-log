@@ -120,3 +120,61 @@ describe('MT5 positions and logins', () => {
     expect(matchMt5(trade, positions, [], 10, { login: '3767337' }).position_id).toBe(1);
   });
 });
+
+describe('MT5 trades count toward limits', () => {
+  const accounts = [{ id: 'sp', type: 'real', login: '3767337' }, { id: 'dr', type: 'real', login: '' }];
+  const day = '2026-12-21';
+  const pos = (id, net, open = '2026-12-21T19:00:00', close = '2026-12-21T19:20:00') =>
+    ({ position_id: id, account: 3767337, symbol: 'Spredix 400 Index', side: 'Buy', open_time: open, close_time: close, net });
+  it('adds MT5 positions you did not log, under the linked account', async () => {
+    const { withMt5Trades } = await import('./rules.js');
+    const all = withMt5Trades([], [pos(1, -12), pos(2, -9)], accounts);
+    expect(all.map(t => [t.accountId, t.pnl, t.fromMt5])).toEqual([['sp', -12, true], ['sp', -9, true]]);
+    expect(all[0].date).toBe(day);
+  });
+  it('never counts a position twice', async () => {
+    const { withMt5Trades } = await import('./rules.js');
+    const usedNumbers = { id: 'a', accountId: 'sp', status: 'closed', date: day, pnl: -12, mt5: { positionId: 1 } };
+    const stillOpen = { id: 'b', accountId: 'sp', status: 'open', date: day, index: 'Spredix 400 Index', side: 'Buy', openedAt: '2026-12-21T19:02:00' };
+    const all = withMt5Trades([usedNumbers, stillOpen], [pos(1, -12), pos(2, -9, '2026-12-21T19:01:00')], accounts);
+    expect(all.filter(t => t.fromMt5)).toHaveLength(0);
+  });
+  it('skips logins with no linked account', async () => {
+    const { withMt5Trades } = await import('./rules.js');
+    expect(withMt5Trades([], [{ ...pos(3, -5), account: 111 }], accounts)).toHaveLength(0);
+  });
+  it('locks the personal stop on MT5 losses alone', async () => {
+    const { withMt5Trades } = await import('./rules.js');
+    const all = withMt5Trades([], [pos(1, -12), pos(2, -9)], accounts);
+    const st = personalStopStatus({ trades: all, settings: { accounts, personalStop: { on: true, amount: 20 } }, date: day });
+    expect(st.pnl).toBe(-21);
+    expect(st.hit).toBe(true);
+  });
+  it('reads Supabase time format', async () => {
+    const { isoTime } = await import('./rules.js');
+    expect(new Date(isoTime('2026-12-21 21:23:13+00')).toISOString()).toBe('2026-12-21T21:23:13.000Z');
+  });
+});
+
+describe('Count MT5 trades switch', () => {
+  const base = { id: 'sp', type: 'real', login: '3767337', limits: {}, pending: {} };
+  const p = { position_id: 1, account: 3767337, symbol: 'X', side: 'Buy', open_time: '2026-12-21T19:00:00', close_time: '2026-12-21T19:10:00', net: -10 };
+  it('is on for accounts that never set it', async () => {
+    const { countsMt5 } = await import('./accounts.js');
+    expect(countsMt5(base, '2026-12-21')).toBe(true);
+  });
+  it('turning it off waits until tomorrow; turning it on is instant', async () => {
+    const { countsMt5 } = await import('./accounts.js');
+    const off = setAccountLimit(base, 'countMt5', false, '2026-12-21');
+    expect(countsMt5(off, '2026-12-21')).toBe(true);
+    expect(countsMt5(off, '2026-12-22')).toBe(false);
+    const offNow = { ...base, limits: { countMt5: false } };
+    expect(countsMt5(setAccountLimit(offNow, 'countMt5', true, '2026-12-21'), '2026-12-21')).toBe(true);
+  });
+  it('an account switched off adds no MT5 trades', async () => {
+    const { withMt5Trades } = await import('./rules.js');
+    const offNow = { ...base, limits: { countMt5: false } };
+    expect(withMt5Trades([], [p], [offNow], '2026-12-21')).toHaveLength(0);
+    expect(withMt5Trades([], [p], [base], '2026-12-21')).toHaveLength(1);
+  });
+});

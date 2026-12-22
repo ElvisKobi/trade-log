@@ -16,7 +16,11 @@ export const TYPE_LABEL = { real: 'Real', demo: 'Demo', backtest: 'Backtest' };
 // Settings that belong to each account. Everything else (setups,
 // instruments, minimum R, theme) is shared by all accounts.
 export const LIMIT_KEYS = ['startBalance', 'maxLossPerTrade', 'dailyLossLimit', 'dailyProfitTarget',
-  'maxTradesPerDay', 'windowStart', 'lastEntry', 'flatBy', 'cooldownMin'];
+  'maxTradesPerDay', 'windowStart', 'lastEntry', 'flatBy', 'cooldownMin', 'countMt5'];
+
+// Does this account count MT5 trades you didn't log toward its limits?
+// On unless turned off (accounts made before the switch have no value).
+export const countsMt5 = (account, today) => accountSettings({}, account, today).countMt5 !== false;
 
 // Trades saved before accounts existed have no accountId. They belong to
 // one of these two starting accounts, by their old Real/Demo switch.
@@ -58,14 +62,17 @@ export function accountSettings(settings, account, today) {
 }
 
 // Change one limit of an account. Returns the updated account.
-// A higher daily loss limit waits until tomorrow; anything else applies now.
+// Looser changes wait until tomorrow: a higher daily loss limit, or turning
+// off "count MT5 trades". Anything else applies now.
 export function setAccountLimit(account, key, value, today) {
   const now = accountSettings({}, account, today)[key];
   const pending = { ...(account.pending || {}) };
   const limits = { ...(account.limits || {}) };
   // a pending change whose day has come becomes the real value first
   for (const [k, p] of Object.entries(pending)) if (p.from <= today) { limits[k] = p.value; delete pending[k]; }
-  if (key === 'dailyLossLimit' && Number(value) > Number(now)) {
+  const looser = (key === 'dailyLossLimit' && Number(value) > Number(now))
+    || (key === 'countMt5' && value === false && now !== false);
+  if (looser) {
     pending[key] = { value, from: nextDay(today) };
   } else {
     limits[key] = value;

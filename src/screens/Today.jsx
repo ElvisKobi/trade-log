@@ -3,12 +3,17 @@ import { motion } from 'framer-motion';
 import { Screen, Bar, CountUp } from '../components/ui.jsx';
 import { IconGear } from '../components/icons.jsx';
 import { useStore } from '../data/store.jsx';
-import { dayStats, summary, todayStr, fmtTime, timeStr, money, toMin, cooldownLeft, fmtCountdown } from '../lib/rules.js';
+import { dayStats, summary, todayStr, fmtTime, timeStr, money, toMin, cooldownLeft, fmtCountdown, withMt5Trades } from '../lib/rules.js';
+import { useEffect } from 'react';
 import AccountSelect from '../components/AccountSelect.jsx';
 import { activeAccount, accountSettings, tradesOf, personalStopStatus } from '../lib/accounts.js';
 
 export default function Today({ now, go }) {
-  const { trades: allTrades, settings: shared, setActiveAccount } = useStore();
+  const { trades: logged, settings: shared, setActiveAccount, mt5, refreshMt5 } = useStore();
+  // fetch the latest MT5 trades when Today opens
+  useEffect(() => { refreshMt5(); }, [refreshMt5]);
+  // logged trades + MT5 trades you didn't log, so limits count both
+  const allTrades = withMt5Trades(logged, mt5, shared.accounts);
   // Today shows one account at a time (the switcher below): its own
   // limits, cooldown and phase count.
   const account = activeAccount(shared);
@@ -16,7 +21,7 @@ export default function Today({ now, go }) {
   const trades = account ? tradesOf(allTrades, account.id) : allTrades;
   const personal = personalStopStatus({ trades: allTrades, settings: shared, date: todayStr(now) });
   const day = dayStats({ trades, settings, date: todayStr(now) });
-  const all = summary({ trades, settings });
+  const all = summary({ trades: trades.filter(t => !t.fromMt5), settings });
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const cd = cooldownLeft({ now, settings, trades });
   const open = allTrades.filter(t => t.status === 'open').length;
@@ -69,6 +74,9 @@ export default function Today({ now, go }) {
       <div className="card stack" style={{ gap: 10 }}>
         <div className="row" style={{ fontSize: 13 }}><span className="muted">Daily loss limit</span><span className="num">{money(lossUsed)} / {money(settings.dailyLossLimit)}</span></div>
         <Bar pct={(lossUsed / settings.dailyLossLimit) * 100} color="var(--loss)" />
+        {day.list.some(t => t.fromMt5) && (
+          <div className="muted" style={{ fontSize: 12 }}>Includes {day.list.filter(t => t.fromMt5).length} MT5 trade{day.list.filter(t => t.fromMt5).length === 1 ? '' : 's'} you didn't log.</div>
+        )}
         <div className="row" style={{ fontSize: 13, marginTop: 4 }}><span className="muted">Profit target</span><span className="num">{money(Math.max(0, day.pnl))} / {money(settings.dailyProfitTarget)}</span></div>
         <Bar pct={(Math.max(0, day.pnl) / settings.dailyProfitTarget) * 100} />
         {personal.on && (<>
@@ -94,9 +102,9 @@ export default function Today({ now, go }) {
       {day.list.map((t, i) => (
         <motion.div key={t.id} className="card trade" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.05 }}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 14 }}>{fmtTime(t.time)} · {t.setup} · {t.side}</div>
+            <div style={{ fontWeight: 600, fontSize: 14 }}>{fmtTime(t.time)} · {t.fromMt5 ? t.index : t.setup} · {t.side}</div>
             <div className="muted" style={{ fontSize: 12, marginTop: 3 }}>
-              {t.emotionBefore}{t.emotionAfter ? ` → ${t.emotionAfter}` : ''} · {t.status === 'open' ? 'open' : t.mistake === 'None (clean trade)' ? 'clean' : t.mistake}
+              {t.fromMt5 ? 'From MT5 · not journaled' : <>{t.emotionBefore}{t.emotionAfter ? ` → ${t.emotionAfter}` : ''} · {t.status === 'open' ? 'open' : t.mistake === 'None (clean trade)' ? 'clean' : t.mistake}</>}
             </div>
           </div>
           <span className={`num ${t.pnl > 0 ? 'profit' : t.pnl < 0 ? 'loss' : 'muted'}`} style={{ fontWeight: 600 }}>

@@ -1,4 +1,4 @@
-import { accountIdOf } from './accounts.js';
+import { accountIdOf, accountForLogin, dayKey, countsMt5 } from './accounts.js';
 
 // The rule engine: every check and every number the screens show comes
 // from here, so if a rule or a total looks wrong, this is the file to open.
@@ -390,4 +390,43 @@ export function matching(options, typed, max = 3) {
   if (q.length < 2) return [];
   const hits = options.filter(o => o.toLowerCase() !== q && o.toLowerCase().includes(q));
   return [...hits.filter(o => o.toLowerCase().startsWith(q)), ...hits.filter(o => !o.toLowerCase().startsWith(q))].slice(0, max);
+}
+
+// ---------- MT5 trades that count toward limits ----------
+// Supabase times can arrive as "2026-12-21 21:23:13+00"; make them ISO.
+export const isoTime = t => (t ? String(t).replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00') : t);
+
+// Your logged trades plus every MT5 position that isn't already one of them,
+// shaped like a closed trade (fromMt5: true) under the account linked to its
+// login. Today's limits, the cooldown, the revenge flag and the personal stop
+// then count trades you never logged. A position is skipped when:
+//   - a logged trade already took its numbers ("Use these numbers"), or
+//   - it matches a logged trade that is still open (you'll close that one).
+// Accounts with "Count MT5 trades" turned off are left out.
+export function withMt5Trades(trades, positions, accounts, today = todayStr()) {
+  const linked = new Set(trades.map(t => t.mt5?.positionId).filter(v => v != null).map(String));
+  const extra = [];
+  for (const p of positions || []) {
+    const acct = accountForLogin(accounts, p.account);
+    if (!acct || !countsMt5(acct, today) || linked.has(String(p.position_id)) || !p.close_time) continue;
+    extra.push(p);
+  }
+  // positions that belong to a logged trade still marked open
+  const openMatched = new Set();
+  for (const t of trades.filter(x => x.status === 'open')) {
+    const acct = (accounts || []).find(a => a.id === accountIdOf(t));
+    const m = acct ? matchMt5(t, extra, trades, 10, acct) : null;
+    if (m) openMatched.add(String(m.position_id));
+  }
+  const shaped = extra.filter(p => !openMatched.has(String(p.position_id))).map(p => {
+    const closed = new Date(isoTime(p.close_time));
+    const opened = new Date(isoTime(p.open_time));
+    return {
+      id: `mt5-${p.position_id}`, fromMt5: true, positionId: p.position_id,
+      accountId: accountForLogin(accounts, p.account).id, status: 'closed',
+      date: dayKey(opened), time: timeStr(opened), openedAt: opened.toISOString(), closedAt: closed.toISOString(),
+      index: p.symbol, side: p.side, pnl: Number(p.net) || 0,
+    };
+  });
+  return [...trades, ...shaped];
 }

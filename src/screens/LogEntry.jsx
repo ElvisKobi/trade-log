@@ -1,5 +1,5 @@
 // Step 1: before entry. Every rule check must pass before Save unlocks.
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Screen, Field, Picker, Check, SuggestInput } from '../components/ui.jsx';
 import { IconLock, IconUnlock, IconGear } from '../components/icons.jsx';
@@ -7,12 +7,16 @@ import { useStore, newId } from '../data/store.jsx';
 import { SETUPS, SIDES, EMOTIONS_BEFORE, DEFAULT_SETUP_CHECKS } from '../data/defaults.js';
 import AccountSelect from '../components/AccountSelect.jsx';
 import { activeAccount, findAccount, accountSettings, tradesOf, personalStopStatus } from '../lib/accounts.js';
-import { entryChecks, todayStr, timeStr, fmtTime, money, pastValues, revengeFlag } from '../lib/rules.js';
+import { entryChecks, todayStr, timeStr, fmtTime, money, pastValues, revengeFlag, withMt5Trades } from '../lib/rules.js';
 
 export default function LogEntry({ now, go, toast }) {
-  const { trades, settings: shared, saveTrade, setActiveAccount } = useStore();
+  const { trades: logged, settings: shared, saveTrade, setActiveAccount, mt5, refreshMt5 } = useStore();
+  useEffect(() => { refreshMt5(); }, [refreshMt5]);
+  // logged trades + MT5 trades you didn't log: limits, cooldown and the
+  // revenge flag count both (lib/rules.js withMt5Trades)
+  const trades = useMemo(() => withMt5Trades(logged, mt5, shared.accounts), [logged, mt5, shared.accounts]);
   const instruments = (shared.instruments || []).filter(i => i.name && i.name.trim());
-  const last = trades[trades.length - 1];
+  const last = logged[logged.length - 1];
   // Size to pre-fill: the instrument's default from Settings, else the
   // size you last used on that instrument.
   const sizeFor = name => {

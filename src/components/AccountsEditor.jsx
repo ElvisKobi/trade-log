@@ -35,7 +35,7 @@ export function AccountsEditor({ settings, saveAccount, mt5, toast }) {
   const setLimit = (a, key, v) => {
     const next = setAccountLimit(a, key, v, today);
     saveAccount(next);
-    if (next.pending?.[key]) toast('A higher daily loss limit starts tomorrow.');
+    if (next.pending?.[key]) toast(key === 'countMt5' ? 'MT5 trades stop counting tomorrow.' : 'A higher daily loss limit starts tomorrow.');
   };
 
   const logins = unlinkedLogins(mt5, accounts);
@@ -75,6 +75,14 @@ export function AccountsEditor({ settings, saveAccount, mt5, toast }) {
               <Field label="MT5 login (links imported trades)">
                 <input className="input num" inputMode="numeric" value={a.login} placeholder="Optional" onChange={e => saveAccount({ ...a, login: e.target.value.trim() })} />
               </Field>
+              <div>
+                <span className="label">Count MT5 trades toward limits</span>
+                <Picker options={['On', 'Off']} value={eff.countMt5 === false ? 'Off' : 'On'} onChange={v => setLimit(a, 'countMt5', v === 'On')} />
+                <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+                  {a.login ? 'MT5 trades you didn\'t log count toward this account\'s daily limit, trades per day, cooldown and the personal stop. Turning it on works now; turning it off starts tomorrow.' : 'Add the MT5 login above for this to work.'}
+                </div>
+                {a.pending?.countMt5 && a.pending.countMt5.from > today && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Turns off tomorrow.</div>}
+              </div>
               <div>
                 <span className="label">Type</span>
                 <Picker options={TYPES} value={TYPE_LABEL[a.type]} onChange={v => saveAccount({ ...a, type: typeOf(v) })} />
