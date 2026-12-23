@@ -126,10 +126,18 @@ export async function removeTradeScreenshots(tradeId) {
 }
 
 // ---------- MT5 auto-import ----------
-// Closed positions sent by the TradeSync robot in MT5 (newest first).
+// Closed positions sent by the TradeSync robot in MT5.
+// All MT5 positions, newest first. Supabase returns at most 1000 rows per
+// request, so read in pages until a page comes back short (cap: 20,000).
 export async function pullMt5() {
   if (!supabase) return [];
-  const { data, error } = await supabase.from('mt5_positions').select('*').order('close_time', { ascending: false }).limit(500);
-  if (error) { console.warn('Supabase MT5 pull failed', error); return []; }
-  return data || [];
+  const page = 1000, all = [];
+  for (let from = 0; from < 20000; from += page) {
+    const { data, error } = await supabase.from('mt5_positions').select('*')
+      .order('close_time', { ascending: false }).range(from, from + page - 1);
+    if (error) { console.warn('Supabase MT5 pull failed', error); return all; }
+    all.push(...(data || []));
+    if (!data || data.length < page) break;
+  }
+  return all;
 }

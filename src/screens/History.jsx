@@ -52,7 +52,13 @@ export default function History({ go }) {
   const linkedIds = new Set(trades.filter(t => t.mt5).map(t => String(t.mt5.positionId)));
   const mt5Only = (mt5 || []).filter(p => !linkedIds.has(String(p.position_id)))
     // an MT5 trade belongs to the account whose login it came from
-    .filter(p => acct === 'all' || accountForLogin(settings.accounts, p.account)?.id === acct);
+    .filter(p => acct === 'all' || accountForLogin(settings.accounts, p.account)?.id === acct)
+    // the same Result filter as journal trades (MT5 trades are always closed);
+    // MT5 trades have no setup, so a chosen setup hides them
+    .filter(p => setup === 'All setups')
+    .filter(p => result === 'All'
+      || (result === 'Wins' && Number(p.net) > 0)
+      || (result === 'Losses' && Number(p.net) <= 0));
   const [showMt5, setShowMt5] = useState(false);
   const [openMt5, setOpenMt5] = useState(null);
 
